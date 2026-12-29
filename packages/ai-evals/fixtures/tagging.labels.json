@@ -1,0 +1,10 @@
+[
+  {
+    "file": "example_cardigan.jpg",
+    "label": { "category": "top", "colors": ["burgundy"], "formality": 2 }
+  },
+  {
+    "file": "example_trousers.jpg",
+    "label": { "category": "bottom", "colors": ["grey"], "formality": 3 }
+  }
+]

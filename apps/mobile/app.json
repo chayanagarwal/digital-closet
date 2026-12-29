@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Closet Edit",
+    "slug": "wardrobe",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "wardrobe",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.wardrobe.app",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.wardrobe.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#F6EFEC",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F6EFEC",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 76
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

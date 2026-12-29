@@ -1,0 +1,28 @@
+project_id = "wardrobe"
+
+[api]
+enabled = true
+port = 54321
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "wardrobe://"
+additional_redirect_urls = ["wardrobe://auth/callback"]
+
+[auth.external.apple]
+enabled = false
+client_id = ""
+secret = ""
+
+[auth.external.google]
+enabled = false
+client_id = ""
+secret = ""
+
+[storage]
+enabled = true
+file_size_limit = "10MiB"
