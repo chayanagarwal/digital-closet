@@ -155,20 +155,26 @@ All profile features are **strictly opt-in** and stored in a dedicated `user_pro
 
 | Tier                                     | Stored Attributes                                                                                                                                                                       | Raw Photo Handling                                                                                                                                                   | Effect on Styling Engine                                                                                                                                                  |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tier 0: Closet Only**                  | `profileTier = 'closet_only'`, optional `mannequinPreset` (`neutral_form`, `frame`, `heightBand`, `skinTonePreset`)                                                                     | None ever uploaded                                                                                                                                                   | Uses flat-lay or customizable generic mannequin preview; rules + prior + personal taste scoring.                                                                          |
+| **Tier 0: Closet Only**                  | `profileTier = 'closet_only'`, optional `studioModelPreset` (`modelId`, `frame`, `heightBand`, `skinTonePreset`)                                                                        | None ever uploaded                                                                                                                                                   | Uses instant Flat-Lay + on-demand **photorealistic Studio Model Try-On**; rules + prior + personal taste scoring.                                                         |
 | **Tier 1: + Item Metadata**              | Per-item optional fields: `sizeLabel`, `brand`, `fit`, `rise`, `length`, `stretch`, `priceCents`, `notes`                                                                               | None                                                                                                                                                                 | Enables fit-contrast rules (e.g., relaxed/oversized top pairs best with tailored/slim bottom; cropped top with high-rise bottom) + cost-per-wear analytics.               |
 | **Tier 2: + Face Analysis (Opt-In)**     | `skinUndertone` (`warm\|cool\|neutral\|olive`), `contrastLevel` (`low\|medium\|high`), `seasonPalette` (12-season system), `recommendedColors[]`, `avoidColors[]`, `faceShape`          | **Ephemeral by default:** selfie is analysed once by VLM, derived attributes saved, and raw selfie **immediately deleted** unless user explicitly opts to retain it. | Adds a `colourFlattery` bonus (+0.10 to +0.15) for tops/dresses/scarves near the face that match the user's palette; surfaces neckline & earring/eyewear tips in Details. |
 | **Tier 3: + Full-Body Profile (Opt-In)** | `bodyProportions` (shoulder/waist/hip balance, torso/leg ratio — stored as abstract ratios, never judgmental labels), `fitPreferences[]`, optional encrypted reference photo for v2 VTO | Encrypted private `body_profiles` bucket, separate explicit consent, 1-tap purge.                                                                                    | Adds proportion-balancing rules (e.g., waist definition, hem length balance) in v1.5 and powers on-demand Virtual Try-On in v2.                                           |
 
 ---
 
-## 6. Look Preview & Generic Mannequin Rendering
+## 6. Photorealistic Try-On Studio & Garment Normalisation
 
-To support shy users without sacrificing visual delight, the **Preview** sheet offers two modes in v1 (and a third in v2):
+2D cutout collages pasted onto a mannequin silhouette do not convey real drape, tucking, hem length, or layering. Instead, Closet Edit separates **instant browsing** from **photorealistic rendering**:
 
-1. **Flat-Lay Canvas (v1, Skia):** Auto-arranged editorial board placing the selected cut-outs proportionally (Outerwear left/layered, Top upper-centre, Bottom lower-centre, Shoes bottom, Bag & Accessories right) with soft shadows and palette dots.
-2. **Adjustable Generic Mannequin (v1, Skia + SVG/Vector Form):** Clean minimalist tailor's form / fashion croquis silhouette onto which the garment cut-outs are scaled and layered by anchor zones (shoulders, torso, waist, hips, hem, feet, crossbody/hand). Users can pick a neutral tailor's dummy or select height/build/tone presets without uploading a photo.
-3. **Photorealistic Virtual Try-On (v2, Opt-In Tier 3):** On-demand call to image-generation / VTO model gated by explicit tap and quota.
+1. **Consistent Garment Normalisation (Scan Time):**
+   - Messy user photos (folded, worn on legs/body, cluttered background) are segmented to isolate the single garment and stored as clean studio cut-outs (`image_cutout_path`) — never showing cropped hands, ankles, or mismatched frames in closet cards.
+2. **Instant Flat-Lay & Details (0 tokens, `<100ms`):**
+   - Used during rapid shuffling and slot swiping so the generator stays instant and offline-capable.
+3. **On-Demand Photorealistic Virtual Try-On (`POST /v1/try-on`):**
+   - Triggered only when the user taps **"Try On Look"** (never auto-fired on every shuffle).
+   - **Inputs:** `baseModel` (a **Realistic Studio Model Preset** for shy/Tier-0 users, OR the **user's own opt-in full-body photo** for Tier 3) + the isolated `garments[]` images and layering instructions.
+   - **Permanent Render Cache (`tryon_renders` table):** Keyed by `sha256(baseModelId + sorted(itemIds))`. Cache hits return in `<100ms` with **zero AI tokens spent**.
+   - **Cost Guardrails:** Per-user daily render cap enforced in `AiGateway`, async loading state (~5–10s), and 30-day TTL on unsaved renders.
 
 ---
 
@@ -176,7 +182,8 @@ To support shy users without sacrificing visual delight, the **Preview** sheet o
 
 ### Core Tables (Postgres 17 + `pgvector`, RLS enforced on every table)
 
-- `user_profiles` — `profile_tier`, `mannequin_preset`, `colour_profile jsonb`, `fit_profile jsonb`, `personalisation_enabled`, `consents jsonb`.
+- `user_profiles` — `profile_tier`, `studio_model_preset`, `colour_profile jsonb`, `fit_profile jsonb`, `personalisation_enabled`, `consents jsonb`.
+- `tryon_renders` — `cache_key` (`model_id::sorted_item_ids`), `user_id`, `image_path`, `model`, `saved`, `created_at` (permanent cache for saved looks, 30-day TTL for unsaved).
 - `items` — tag columns, `photo_type`, `image_hash` (unique per user), `image_original_path`, `image_cutout_path`, `metadata jsonb` (size, brand, rise, length, price, notes), `embedding vector(768)`, `wear_count`, `last_worn`, `user_edited`, `updated_at`, `deleted_at`.
 - `outfits` & `outfit_items` — `archetype`, `context jsonb`, `score`, `saved`, per-item `slot` & `locked`.
 - `wear_log`, `planner`, `feedback_events`, `user_taste`, `style_profile`, `pair_scores` (global, PII-free), `ai_jobs`.

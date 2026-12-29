@@ -29,8 +29,33 @@ export const SAMPLE_IMAGES: Record<string, ImageSource> = {
   "sample:acc-silver-aviators": require("../../../assets/sample-clothes/acc-silver-aviators.jpg"),
 };
 
+/** Photorealistic full-body Try-On Studio renders (mock VTO cache for dev/demo). */
+export const TRYON_PREVIEWS = {
+  "tryon:dress-sage-heels":
+    require("../../../assets/tryon-previews/dress-sage-heels.jpg") as ImageSource,
+  "tryon:dress-black-gown":
+    require("../../../assets/tryon-previews/dress-black-gown.jpg") as ImageSource,
+  "tryon:layered-leather-dark":
+    require("../../../assets/tryon-previews/layered-leather-dark.jpg") as ImageSource,
+  "tryon:separates-shirt-cream":
+    require("../../../assets/tryon-previews/separates-shirt-cream.jpg") as ImageSource,
+} as const;
+
 export function resolveItemImage(uri: string | null | undefined): ImageSource | null {
   if (!uri) return null;
   if (uri.startsWith("sample:")) return SAMPLE_IMAGES[uri] ?? null;
   return { uri };
+}
+
+/** Picks the closest mock photorealistic studio render for the current outfit + chosen model preset. */
+export function resolveMockTryOn(modelPreset: string, itemIds: string[]): ImageSource {
+  if (modelPreset === "studio:menswear") return TRYON_PREVIEWS["tryon:separates-shirt-cream"];
+  if (itemIds.includes("d-dress-3")) return TRYON_PREVIEWS["tryon:dress-black-gown"];
+  if (itemIds.some((id) => id.startsWith("d-dress-"))) {
+    return TRYON_PREVIEWS["tryon:dress-sage-heels"];
+  }
+  if (itemIds.includes("d-top-3") && !itemIds.some((id) => id.startsWith("d-layer-"))) {
+    return TRYON_PREVIEWS["tryon:separates-shirt-cream"];
+  }
+  return TRYON_PREVIEWS["tryon:layered-leather-dark"];
 }

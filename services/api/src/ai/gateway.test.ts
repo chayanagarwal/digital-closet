@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AiGateway } from "./gateway";
-import { MemoryBudget, MemoryJobLog, MemoryTagCache } from "./memory";
+import { MemoryBudget, MemoryJobLog, MemoryTagCache, MemoryTryOnCache } from "./memory";
 import { MockProvider } from "./mock";
 import { type AiProvider, BudgetExceededError } from "./types";
 
@@ -12,6 +12,7 @@ function setup(provider: AiProvider = new MockProvider(), dailyTokenBudget = 100
   const gw = new AiGateway({
     provider,
     cache: new MemoryTagCache(),
+    tryOnCache: new MemoryTryOnCache(),
     budget,
     jobs,
     dailyTokenBudget,
@@ -36,27 +37,41 @@ describe("AiGateway", () => {
     expect(jobs.rows[1]?.inputTokens).toBe(0);
   });
 
+  it("caches virtual try-on renders regardless of itemIds order", async () => {
+    const { gw, jobs } = setup();
+    const first = await gw.tryOn("u1", { modelId: "studio:classic_f", itemIds: ["b", "a"] });
+    const second = await gw.tryOn("u1", { modelId: "studio:classic_f", itemIds: ["a", "b"] });
+    expect(first.cacheHit).toBe(false);
+    expect(second.cacheHit).toBe(true);
+    expect(second.imageUri).toBe(first.imageUri);
+    expect(jobs.rows[1]?.kind).toBe("renderer");
+  });
+
   it("flags low-confidence items for review", async () => {
+    const mock = new MockProvider();
     const low: AiProvider = {
       name: "low",
       async tagItem(r) {
-        const { tags, usage } = await new MockProvider().tagItem(r);
+        const { tags, usage } = await mock.tagItem(r);
         return { tags: { ...tags, confidence: 0.3 }, usage };
       },
-      embed: (t) => new MockProvider().embed(t),
+      embed: (t) => mock.embed(t),
+      tryOn: (r) => mock.tryOn(r),
     };
     const { gw } = setup(low);
     expect((await gw.tagItem("u1", "h2", req)).status).toBe("needs_review");
   });
 
   it("blocks users who exhausted their daily budget", async () => {
+    const mock = new MockProvider();
     const heavy: AiProvider = {
       name: "heavy",
       async tagItem(r) {
-        const { tags } = await new MockProvider().tagItem(r);
+        const { tags } = await mock.tagItem(r);
         return { tags, usage: { inputTokens: 2000, outputTokens: 0 } };
       },
-      embed: (t) => new MockProvider().embed(t),
+      embed: (t) => mock.embed(t),
+      tryOn: (r) => mock.tryOn(r),
     };
     const { gw } = setup(heavy, 1000);
     await gw.tagItem("u1", "h1", req);

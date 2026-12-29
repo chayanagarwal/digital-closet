@@ -1,6 +1,6 @@
 import { COLOR_NAMES, ItemTags } from "@wardrobe/schemas";
 import { EMBEDDING_DIM } from "./models";
-import type { AiProvider, TagRequest } from "./types";
+import type { AiProvider, TagRequest, TryOnRequest } from "./types";
 
 /** Deterministic hash → number, so the same image always gives the same mock tags. */
 function hashSeed(s: string): number {
@@ -102,6 +102,20 @@ export class MockProvider implements AiProvider {
       return seed / 0xffffffff - 0.5;
     });
     return { vector, usage: { inputTokens: 0, outputTokens: 0 } };
+  }
+
+  async tryOn(req: TryOnRequest) {
+    const key = [...req.itemIds].sort().join(",");
+    const preset = key.includes("d-dress-3")
+      ? "tryon:dress-black-gown"
+      : key.includes("d-dress-")
+        ? "tryon:dress-sage-heels"
+        : key.includes("d-layer-2")
+          ? "tryon:layered-leather-dark"
+          : key.includes("d-top-3")
+            ? "tryon:separates-shirt-cream"
+            : "tryon:separates-white-jeans";
+    return { imageUri: preset, usage: { inputTokens: 0, outputTokens: 0 } };
   }
 }
 

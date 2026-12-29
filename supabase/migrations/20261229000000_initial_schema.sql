@@ -148,6 +148,19 @@ create table public.pair_scores (
   created_at timestamptz not null default now()
 );
 
+-- Cached photorealistic Virtual Try-On renders (keyed by model_id + sorted item_ids; docs/TRD.md §6).
+create table public.tryon_renders (
+  cache_key text not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  model_id text not null,
+  item_ids uuid[] not null,
+  image_path text not null,
+  model text not null,
+  saved boolean not null default false,
+  created_at timestamptz not null default now(),
+  primary key (user_id, cache_key)
+);
+
 -- ───────────── updated_at trigger ─────────────
 create function public.touch_updated_at() returns trigger
 language plpgsql as $$
@@ -172,6 +185,7 @@ alter table public.feedback_events enable row level security;
 alter table public.user_taste enable row level security;
 alter table public.style_profile enable row level security;
 alter table public.ai_jobs enable row level security;
+alter table public.tryon_renders enable row level security;
 alter table public.pair_scores enable row level security;
 
 -- Owner-only access for user-scoped tables.
@@ -180,7 +194,7 @@ declare t text;
 begin
   foreach t in array array[
     'user_profiles', 'items', 'outfits', 'outfit_items', 'wear_log', 'planner',
-    'feedback_events', 'user_taste', 'style_profile'
+    'feedback_events', 'user_taste', 'style_profile', 'tryon_renders'
   ] loop
     execute format(
       'create policy %I on public.%I for all to authenticated

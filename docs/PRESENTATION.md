@@ -33,12 +33,12 @@
 
 Users choose how much they want to share — **nothing is ever forced**:
 
-| Comfort Level                        | What You Share                                               | What You Get                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| **1. Closet Only** _(Shy / Private)_ | Just photos of your clothes                                  | Clean digital closet, smart outfit generator, and a **generic adjustable mannequin** or flat-lay preview. |
-| **2. + Optional Details**            | Size, brand, fit notes, price                                | Smarter fit pairing (e.g., oversized + tailored) and cost-per-wear insights.                              |
-| **3. + Face Photo** _(Opt-In)_       | One quick selfie _(deleted right after analysis by default)_ | Skin-undertone & colour analysis so the AI favours colours & necklines that flatter you.                  |
-| **4. + Full-Body** _(Opt-In, v2)_    | Full-body reference photo                                    | Silhouette & fit guidance plus optional photorealistic virtual try-on.                                    |
+| Comfort Level                        | What You Share                                               | What You Get                                                                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Closet Only** _(Shy / Private)_ | Just photos of your clothes                                  | Clean digital closet, smart outfit generator, and **photorealistic Try-On on a Studio Model Preset** (choose build/height/tone — zero personal photo needed). |
+| **2. + Optional Details**            | Size, brand, fit notes, price                                | Smarter fit pairing (e.g., oversized + tailored) and cost-per-wear insights.                                                                                  |
+| **3. + Face Photo** _(Opt-In)_       | One quick selfie _(deleted right after analysis by default)_ | Skin-undertone & colour analysis so the AI favours colours & necklines that flatter you.                                                                      |
+| **4. + Full-Body** _(Opt-In, v2)_    | Full-body reference photo                                    | Silhouette & fit guidance plus optional photorealistic virtual try-on.                                                                                        |
 
 ---
 

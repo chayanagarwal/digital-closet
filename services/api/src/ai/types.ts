@@ -14,11 +14,26 @@ export interface TagRequest {
   hints?: { dominantColors?: string[] };
 }
 
+export interface TryOnRequest {
+  /** Either a studio preset (e.g. `studio:classic_f`) for shy/Tier-0 users, or `user:<id>` (opt-in Tier 3). */
+  modelId: string;
+  /** Ordered garment descriptors/IDs being dressed onto the model. */
+  itemIds: string[];
+  styleHint?: string;
+}
+
+export interface TryOnResult {
+  imageUri: string;
+  cacheHit: boolean;
+  modelId: string;
+}
+
 /** A provider implements the raw model calls. Gateway wraps it with cache, budget and logging. */
 export interface AiProvider {
   readonly name: string;
   tagItem(req: TagRequest): Promise<{ tags: ItemTags; usage: Usage }>;
   embed(text: string): Promise<{ vector: number[]; usage: Usage }>;
+  tryOn(req: TryOnRequest): Promise<{ imageUri: string; usage: Usage }>;
 }
 
 export interface JobRecord {
@@ -47,6 +62,11 @@ export interface BudgetStore {
 export interface TagCache {
   get(imageHash: string): Promise<ItemTags | undefined>;
   set(imageHash: string, tags: ItemTags): Promise<void>;
+}
+
+export interface TryOnCache {
+  get(cacheKey: string): Promise<string | undefined>;
+  set(cacheKey: string, imageUri: string): Promise<void>;
 }
 
 export class BudgetExceededError extends Error {

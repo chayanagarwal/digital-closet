@@ -1,5 +1,5 @@
 import type { ItemTags } from "@wardrobe/schemas";
-import type { BudgetStore, JobLog, JobRecord, TagCache } from "./types";
+import type { BudgetStore, JobLog, JobRecord, TagCache, TryOnCache } from "./types";
 
 export class MemoryTagCache implements TagCache {
   private m = new Map<string, ItemTags>();
@@ -8,6 +8,16 @@ export class MemoryTagCache implements TagCache {
   }
   async set(h: string, t: ItemTags) {
     this.m.set(h, t);
+  }
+}
+
+export class MemoryTryOnCache implements TryOnCache {
+  private m = new Map<string, string>();
+  async get(k: string) {
+    return this.m.get(k);
+  }
+  async set(k: string, uri: string) {
+    this.m.set(k, uri);
   }
 }
 

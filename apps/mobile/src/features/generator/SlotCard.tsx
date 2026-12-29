@@ -51,7 +51,7 @@ export function SlotCard({
         <View style={styles.center}>
           {item ? (
             <>
-              <ItemVisual item={item} size={112} />
+              <ItemVisual item={item} size={136} />
               <Text style={styles.caption} numberOfLines={1}>
                 {item.name}
               </Text>

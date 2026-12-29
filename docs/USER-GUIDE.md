@@ -38,7 +38,7 @@ Everyone uses Closet Edit differently. **You are always in control** of what you
 
 | Mode                                      | What You Share                                                                             | Best For                                                                                                                                                                             |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Closet Only (Default)**                 | Only photos of your clothes — never your face or body.                                     | Keeping things completely private. Preview looks as a **Flat-Lay** or on a **Generic Mannequin**.                                                                                    |
+| **Closet Only (Default)**                 | Only photos of your clothes — never your face or body.                                     | Keeping things completely private while still seeing outfits worn realistically on a **Studio Model Preset** (pick a build, height & tone similar to yours) or as a **Flat-Lay**.    |
 | **Add Optional Details**                  | Optionally add size (`S/M/L`), brand, fit (`oversized`, `tailored`), or notes on any item. | Getting smarter proportion pairings (like pairing an oversized knit with structured trousers).                                                                                       |
 | **Face Colour Profile _(Opt-In)_**        | One quick selfie in natural light.                                                         | Discovering your skin undertone so the app highlights colours and necklines that flatter you. _(By default, your selfie is deleted immediately after your colour palette is saved!)_ |
 | **Full-Body Fit _(Opt-In, Coming Soon)_** | A full-body reference photo.                                                               | Smarter silhouette/fit suggestions and trying outfits on virtually.                                                                                                                  |
@@ -55,7 +55,7 @@ Outfits aren't just "top + bottom + shoes." Closet Edit adapts to what you wear:
 - **Lock what you love:** Found the right jacket or dress? Tap the **Lock icon** on that card. Every tap of **Generate Outfit** now keeps your locked pieces and finds the best matches for the rest!
 - **Swipe any slot:** Tap **◀ ▶** (or swipe) on any card to browse pieces ranked by _how well they go with the rest of your current look_.
 - **Add layers & accessories:** Toggle **Jacket ON/OFF** (it turns on automatically on chilly days) or tap **+ Add piece** for bags, belts, scarves/dupattas, jewellery, or sunglasses.
-- **Preview the finished look:** Tap **Preview** to see the full outfit arranged as a **Flat-Lay** or draped on a **Generic Mannequin**.
+- **See it worn realistically (Try-On Studio):** Tap **Try On** to render a photorealistic preview of the complete outfit worn by your chosen **Studio Model** (no personal photo needed) or **yourself** (if you opt into Full-Body mode). Saved looks are cached and load instantly.
 
 ---
 

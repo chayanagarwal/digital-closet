@@ -6,14 +6,14 @@ Tag each image once. Style on text and vectors. Route to the cheapest model that
 
 ## 2. Model routing (names are roles; pin exact model IDs in `ai/models.ts` after checking current docs)
 
-| Role       | Used for                                     | Tier                                                  |
-| ---------- | -------------------------------------------- | ----------------------------------------------------- |
-| `tagger`   | Image → structured tags                      | Flash-tier multimodal                                 |
-| `embedder` | Item embeddings (image + tag text)           | Embedding model, one dimension fixed (768)            |
-| `ranker`   | Re-rank top candidates, write "why it works" | Flash-tier text                                       |
-| `stylist`  | Open-ended chat                              | Flash-tier by default, stronger tier for complex asks |
-| `profiler` | Summarise learned taste into ~300 tokens     | Flash-tier text                                       |
-| `renderer` | Try-on or avatar (v2 only)                   | Image-generation model                                |
+| Role       | Used for                                                                   | Tier                                                           |
+| ---------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `tagger`   | Image → structured tags                                                    | Flash-tier multimodal                                          |
+| `embedder` | Item embeddings (image + tag text)                                         | Embedding model, one dimension fixed (768)                     |
+| `ranker`   | Re-rank top candidates, write "why it works"                               | Flash-tier text                                                |
+| `stylist`  | Open-ended chat                                                            | Flash-tier by default, stronger tier for complex asks          |
+| `profiler` | Summarise learned taste into ~300 tokens                                   | Flash-tier text                                                |
+| `renderer` | On-demand Photorealistic Try-On (Studio Model Preset or opt-in user photo) | Image-generation / VTO model (cached by `model_id + item_ids`) |
 
 ## 3. Tagging (the most expensive step, so we do it carefully)
 
