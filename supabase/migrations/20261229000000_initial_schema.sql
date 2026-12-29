@@ -1,6 +1,19 @@
 -- P0-04: initial schema (docs/ARCHITECTURE.md). Every table is user-scoped with RLS.
 create extension if not exists vector;
 
+-- ───────────── user profiles (progressive privacy tiers: docs/TRD.md §5) ─────────────
+create table public.user_profiles (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  profile_tier text not null default 'closet_only'
+    check (profile_tier in ('closet_only', 'metadata', 'face_analysis', 'full_body')),
+  mannequin_preset jsonb not null default '{"style":"tailor_form","frame":"average","tone":"neutral"}'::jsonb,
+  colour_profile jsonb,
+  fit_profile jsonb,
+  personalisation_enabled boolean not null default true,
+  consents jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
 -- ───────────── items ─────────────
 create table public.items (
   id uuid primary key default gen_random_uuid(),
@@ -18,6 +31,8 @@ create table public.items (
   formality smallint not null default 2 check (formality between 1 and 5),
   seasons text[] not null default '{}',
   fit text not null default 'unknown',
+  photo_type text not null default 'flat_lay',
+  metadata jsonb not null default '{}'::jsonb,
   name text not null default '',
   confidence real not null default 0,
   user_edited boolean not null default false,
@@ -39,6 +54,7 @@ create table public.outfits (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
   name text,
+  archetype text not null default 'separates',
   source text not null default 'generated' check (source in ('generated', 'manual')),
   context jsonb not null default '{}'::jsonb,
   score real,
@@ -53,7 +69,10 @@ create table public.outfit_items (
   outfit_id uuid not null references public.outfits (id) on delete cascade,
   item_id uuid not null references public.items (id) on delete cascade,
   user_id uuid not null references auth.users (id) on delete cascade,
-  slot text not null check (slot in ('top', 'bottom', 'dress', 'shoes', 'layer', 'accessory')),
+  slot text not null check (slot in (
+    'base_top', 'top', 'bottom', 'dress', 'layer', 'outerwear',
+    'shoes', 'bag', 'belt', 'jewellery', 'scarf_drape', 'accessory'
+  )),
   locked boolean not null default false,
   primary key (outfit_id, item_id)
 );
@@ -143,6 +162,7 @@ create trigger outfits_touch before update on public.outfits
   for each row execute function public.touch_updated_at();
 
 -- ───────────── Row Level Security ─────────────
+alter table public.user_profiles enable row level security;
 alter table public.items enable row level security;
 alter table public.outfits enable row level security;
 alter table public.outfit_items enable row level security;
@@ -159,7 +179,7 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'items', 'outfits', 'outfit_items', 'wear_log', 'planner',
+    'user_profiles', 'items', 'outfits', 'outfit_items', 'wear_log', 'planner',
     'feedback_events', 'user_taste', 'style_profile'
   ] loop
     execute format(

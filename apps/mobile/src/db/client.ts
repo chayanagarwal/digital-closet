@@ -19,6 +19,7 @@ sqlite.execSync(`
     warmth INTEGER NOT NULL DEFAULT 2,
     formality INTEGER NOT NULL DEFAULT 2,
     seasons TEXT NOT NULL,
+    metadata TEXT,
     name TEXT NOT NULL,
     confidence REAL NOT NULL DEFAULT 1,
     user_edited INTEGER NOT NULL DEFAULT 0,
@@ -29,5 +30,11 @@ sqlite.execSync(`
   );
   CREATE INDEX IF NOT EXISTS items_category_idx ON items (category);
 `);
+
+// Add optional metadata column cleanly for existing dev DBs created earlier in Phase 0.
+const cols = sqlite.getAllSync<{ name: string }>("PRAGMA table_info(items)");
+if (!cols.some((c) => c.name === "metadata")) {
+  sqlite.execSync("ALTER TABLE items ADD COLUMN metadata TEXT");
+}
 
 export const db = drizzle(sqlite, { schema });

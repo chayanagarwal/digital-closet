@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Category, ColorName, Fit, Material, Pattern, Season } from "./enums";
+import { Category, ColorName, Fit, Material, Pattern, PhotoType, Season } from "./enums";
 
 /** What the tagging model must return. Enums only (no free text except `name`). */
 export const ItemTags = z.object({
@@ -12,10 +12,26 @@ export const ItemTags = z.object({
   formality: z.number().int().min(1).max(5),
   seasons: z.array(Season).min(1),
   fit: Fit,
+  photoType: PhotoType.default("flat_lay"),
   name: z.string().min(1).max(60),
   confidence: z.number().min(0).max(1),
 });
 export type ItemTags = z.infer<typeof ItemTags>;
+
+/**
+ * Progressive optional metadata (Tier 1 in docs/PRD.md).
+ * Never required — users who just snap photos leave this completely empty.
+ */
+export const ItemMetadata = z.object({
+  sizeLabel: z.string().max(16).optional(),
+  brand: z.string().max(40).optional(),
+  rise: z.enum(["low", "mid", "high"]).optional(),
+  length: z.enum(["cropped", "regular", "long", "mini", "midi", "maxi"]).optional(),
+  stretch: z.enum(["none", "slight", "stretchy"]).optional(),
+  priceCents: z.number().int().nonnegative().optional(),
+  notes: z.string().max(240).optional(),
+});
+export type ItemMetadata = z.infer<typeof ItemMetadata>;
 
 export const ItemStatus = z.enum(["pending", "tagged", "needs_review", "failed"]);
 
@@ -26,6 +42,7 @@ export const Item = ItemTags.extend({
   imageHash: z.string(),
   imageOriginalPath: z.string().nullable(),
   imageCutoutPath: z.string().nullable(),
+  metadata: ItemMetadata.default({}),
   userEdited: z.boolean().default(false),
   wearCount: z.number().int().nonnegative().default(0),
   lastWorn: z.string().nullable(),

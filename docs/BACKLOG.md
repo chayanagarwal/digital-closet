@@ -1,18 +1,18 @@
 # Backlog
 
 ## Status (updated 2026-12-29)
-| Task | Status |
-|---|---|
-| P0-01 monorepo | Done. Typecheck, 17 tests and lint are green. |
-| P0-02 schemas | Done. |
-| P0-03 ui | Tokens, Button, Pill, Card and Shimmer are done. Snapshot tests on iOS and Android are still to do. |
-| P0-04 Supabase | Migration, RLS test script and config are written. **Not yet run** (needs the Supabase CLI and Docker). |
-| P0-05 app shell | Tabs, fonts, SQLite + Drizzle and a demo generator are working on the Android emulator. Auth is a guest stub. iOS is blocked by the Xcode licence (docs/SETUP.md). |
-| P0-06 AI gateway | Done in mock mode: cache, budget, logging. A real provider waits for P0-07. |
-| P0-07 price/terms check | Not started. |
-| P0-08 eval set | Harness is done. The 150 labelled photos are still needed from the user. |
-| P0-09 EAS, Sentry, PostHog | Not started. Needs the user's Expo and Apple accounts. |
 
+| Task                       | Status                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P0-01 monorepo             | Done. Typecheck, 17 tests and lint are green.                                                                                                                      |
+| P0-02 schemas              | Done.                                                                                                                                                              |
+| P0-03 ui                   | Tokens, Button, Pill, Card and Shimmer are done. Snapshot tests on iOS and Android are still to do.                                                                |
+| P0-04 Supabase             | Migration, RLS test script and config are written. **Not yet run** (needs the Supabase CLI and Docker).                                                            |
+| P0-05 app shell            | Tabs, fonts, SQLite + Drizzle and a demo generator are working on the Android emulator. Auth is a guest stub. iOS is blocked by the Xcode licence (docs/SETUP.md). |
+| P0-06 AI gateway           | Done in mock mode: cache, budget, logging. A real provider waits for P0-07.                                                                                        |
+| P0-07 price/terms check    | Not started.                                                                                                                                                       |
+| P0-08 eval set             | Harness is done. The 150 labelled photos are still needed from the user.                                                                                           |
+| P0-09 EAS, Sentry, PostHog | Not started. Needs the user's Expo and Apple accounts.                                                                                                             |
 
 Task IDs are `P<phase>-<n>`. `deps` = must finish first. `‖` marks tasks that can run in parallel (separate agents or people). Each task ends with the Definition of Done in AGENTS.md.
 

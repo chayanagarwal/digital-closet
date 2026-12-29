@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARCHETYPE_SLOTS,
   CATEGORIES,
   EVENT_TYPES,
   EVENT_WEIGHTS,
+  ItemMetadata,
   ItemTags,
   itemToRow,
+  OUTFIT_ARCHETYPES,
   SUBCATEGORIES,
+  UserProfile,
 } from "./index";
 
 describe("ItemTags", () => {
@@ -23,8 +27,9 @@ describe("ItemTags", () => {
     confidence: 0.9,
   };
 
-  it("accepts a valid tag set", () => {
-    expect(ItemTags.safeParse(ok).success).toBe(true);
+  it("accepts a valid tag set and defaults photoType", () => {
+    const parsed = ItemTags.parse(ok);
+    expect(parsed.photoType).toBe("flat_lay");
   });
 
   it("rejects unknown colours and out-of-range scales", () => {
@@ -34,9 +39,23 @@ describe("ItemTags", () => {
   });
 });
 
-describe("enums", () => {
+describe("progressive metadata & profiles", () => {
+  it("allows empty metadata and defaults profile to privacy-first closet_only", () => {
+    expect(ItemMetadata.parse({})).toEqual({});
+    const profile = UserProfile.parse({});
+    expect(profile.tier).toBe("closet_only");
+    expect(profile.mannequin.style).toBe("tailor_form");
+    expect(profile.faceColour).toBeNull();
+  });
+});
+
+describe("enums & archetypes", () => {
   it("has subcategories for every category", () => {
     for (const c of CATEGORIES) expect(SUBCATEGORIES[c].length).toBeGreaterThan(0);
+  });
+  it("has slot definitions for every outfit archetype", () => {
+    for (const a of OUTFIT_ARCHETYPES)
+      expect(ARCHETYPE_SLOTS[a].required.length).toBeGreaterThan(0);
   });
   it("has a weight for every event type", () => {
     for (const t of EVENT_TYPES) expect(EVENT_WEIGHTS[t]).toBeTypeOf("number");

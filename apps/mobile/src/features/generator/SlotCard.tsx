@@ -3,7 +3,7 @@ import { Card, colors, fontSizes, fonts, spacing } from "@wardrobe/ui";
 import * as Haptics from "expo-haptics";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ItemRow } from "../../db/schema";
-import { ItemSwatch } from "../closet/ItemCard";
+import { ItemVisual } from "../closet/ItemCard";
 
 interface Props {
   title: string;
@@ -51,10 +51,15 @@ export function SlotCard({
         <View style={styles.center}>
           {item ? (
             <>
-              <ItemSwatch item={item} size={84} />
+              <ItemVisual item={item} size={112} />
               <Text style={styles.caption} numberOfLines={1}>
                 {item.name}
               </Text>
+              {item.metadata?.sizeLabel || item.metadata?.fitNote ? (
+                <Text style={styles.submeta} numberOfLines={1}>
+                  {[item.metadata.sizeLabel, item.metadata.fitNote].filter(Boolean).join(" · ")}
+                </Text>
+              ) : null}
             </>
           ) : (
             <Text style={styles.caption}>{emptyHint}</Text>
@@ -102,7 +107,7 @@ function Arrow({
 }
 
 const styles = StyleSheet.create({
-  card: { gap: spacing.sm },
+  card: { gap: spacing.xs },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: {
     fontFamily: fonts.uiSemiBold,
@@ -115,9 +120,10 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     gap: spacing.xs,
-    minHeight: 110,
+    minHeight: 138,
     justifyContent: "center",
   },
-  caption: { fontFamily: fonts.ui, fontSize: 13, color: colors.inkMuted, textAlign: "center" },
+  caption: { fontFamily: fonts.uiMedium, fontSize: 13, color: colors.ink, textAlign: "center" },
+  submeta: { fontFamily: fonts.ui, fontSize: 11, color: colors.inkMuted, textAlign: "center" },
   counter: { alignSelf: "flex-end", fontFamily: fonts.ui, fontSize: 11, color: colors.inkMuted },
 });

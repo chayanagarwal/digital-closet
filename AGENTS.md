@@ -7,10 +7,12 @@ AI digital-wardrobe app (iOS + Android). Scan clothes → digital closet → slo
 | Task                                                                       | Read                                                  |
 | -------------------------------------------------------------------------- | ----------------------------------------------------- |
 | Any task                                                                   | this file, then `docs/BACKLOG.md` (find your task ID) |
-| Product behaviour                                                          | `docs/PRD.md` + the one spec in `docs/specs/`         |
-| Data, API, sync                                                            | `docs/ARCHITECTURE.md`                                |
+| Documentation index                                                        | `docs/README.md`                                      |
+| Product behaviour, personas, archetypes                                    | `docs/PRD.md` + the one spec in `docs/specs/`         |
+| System, photo pipeline, progressive profiles, security                     | `docs/TRD.md` and `docs/ARCHITECTURE.md`              |
 | Prompts, models, cost, evals                                               | `docs/AI-DESIGN.md`                                   |
 | UI                                                                         | `docs/DESIGN-SYSTEM.md`                               |
+| Stakeholder pitch / new user guide                                         | `docs/PRESENTATION.md` / `docs/USER-GUIDE.md`         |
 | Why something was chosen                                                   | `docs/DECISIONS.md`                                   |
 | Do not read the whole docs folder. One spec + one feature folder per task. |
 

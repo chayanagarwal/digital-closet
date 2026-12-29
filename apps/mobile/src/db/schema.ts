@@ -1,6 +1,12 @@
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-/** Local mirror of the server `items` table (docs/ARCHITECTURE.md). JSON columns are stored as text. */
+export interface LocalItemMetadata {
+  sizeLabel?: string;
+  brand?: string;
+  fitNote?: string;
+}
+
+/** Local mirror of the server `items` table (docs/TRD.md §7). JSON columns are stored as text. */
 export const items = sqliteTable(
   "items",
   {
@@ -16,6 +22,7 @@ export const items = sqliteTable(
     warmth: integer("warmth").notNull().default(2),
     formality: integer("formality").notNull().default(2),
     seasons: text("seasons", { mode: "json" }).$type<string[]>().notNull(),
+    metadata: text("metadata", { mode: "json" }).$type<LocalItemMetadata>(),
     name: text("name").notNull(),
     confidence: real("confidence").notNull().default(1),
     userEdited: integer("user_edited", { mode: "boolean" }).notNull().default(false),
