@@ -26,6 +26,18 @@
       "expo-sqlite",
       "expo-secure-store",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Closet Edit uses your camera to scan clothes into your private wardrobe."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Closet Edit lets you import clothing photos or an optional try-on photo from your library."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#F6EFEC",

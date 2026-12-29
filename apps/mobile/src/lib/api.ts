@@ -1,0 +1,70 @@
+import type { ItemTags } from "@wardrobe/schemas";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+
+/**
+ * Resolves the local Hono API URL automatically:
+ * 1. EXPO_PUBLIC_API_URL if explicitly set
+ * 2. The Metro LAN host IP from Expo Go (so a real phone like S26 Ultra on the same Wi-Fi connects automatically!)
+ * 3. Android emulator loopback (10.0.2.2) or localhost
+ */
+export function getApiBaseUrl(): string {
+  const explicit = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (explicit) return explicit.replace(/\/$/, "");
+
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (hostUri) {
+    const host = hostUri.split(":")[0];
+    if (host && host !== "localhost" && host !== "127.0.0.1") {
+      return `http://${host}:8787`;
+    }
+  }
+  return Platform.OS === "android" ? "http://10.0.2.2:8787" : "http://localhost:8787";
+}
+
+export interface AnalyzeResponse {
+  tags: ItemTags;
+  status: "tagged" | "needs_review";
+  provider: string;
+}
+
+export async function analyzeGarmentPhoto(
+  imageBase64: string,
+  imageHash: string,
+): Promise<AnalyzeResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/v1/items/analyze`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ imageBase64, imageHash, mimeType: "image/jpeg" }),
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`API ${res.status}: ${txt.slice(0, 120)}`);
+  }
+  return (await res.json()) as AnalyzeResponse;
+}
+
+export interface TryOnApiResponse {
+  imageUri: string;
+  cacheHit: boolean;
+  modelId: string;
+  provider: string;
+}
+
+export async function requestTryOn(payload: {
+  modelId: string;
+  itemIds: string[];
+  modelImageBase64?: string;
+  garments?: { slot: string; name: string; imageBase64?: string }[];
+}): Promise<TryOnApiResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/v1/try-on`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`Try-On API ${res.status}: ${txt.slice(0, 120)}`);
+  }
+  return (await res.json()) as TryOnApiResponse;
+}

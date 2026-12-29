@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "AI_MODE=mock tsx watch src/server.ts",
+    "dev": "tsx watch src/server.ts",
+    "dev:mock": "AI_MODE=mock tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "@hono/node-server": "^2.2.0",
     "@wardrobe/schemas": "workspace:*",
     "hono": "^5.0.6"

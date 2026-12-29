@@ -10,11 +10,15 @@ import {
   Shimmer,
   spacing,
 } from "@wardrobe/ui";
-import { Image } from "expo-image";
+import { Directory, File, Paths } from "expo-file-system";
+import { Image, type ImageSource } from "expo-image";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+import * as ImagePicker from "expo-image-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ItemRow } from "../../db/schema";
+import { requestTryOn } from "../../lib/api";
 import { ItemVisual } from "../closet/ItemCard";
 import { resolveMockTryOn } from "../closet/sampleImages";
 import { swatch } from "../closet/seed";
@@ -26,25 +30,43 @@ interface Props {
   items: { slot: SlotKey; item?: ItemRow }[];
 }
 
-type StudioModel = "studio:classic_f" | "studio:menswear" | "user:opt_in";
+type StudioModel = "studio:classic_f" | "studio:menswear" | "user:self";
 
 const MODEL_OPTIONS: { id: StudioModel; label: string }[] = [
   { id: "studio:classic_f", label: "Studio Model A" },
   { id: "studio:menswear", label: "Studio Model B" },
-  { id: "user:opt_in", label: "Your Photo (Opt-In)" },
+  { id: "user:self", label: "Your Photo (Opt-In)" },
 ];
+
+async function readLocalBase64(uri: string | null | undefined): Promise<string | undefined> {
+  if (!uri || uri.startsWith("sample:")) return undefined;
+  try {
+    const f = new File(uri);
+    return f.exists ? await f.base64() : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Photorealistic Try-On Studio & Flat-Lay Preview (docs/TRD.md §6, ADR D-06).
- * Renders the outfit on a realistic studio model (Tier 0, zero personal photo needed) or the
- * user's opt-in photo (Tier 3), caching renders by `(modelId, sorted itemIds)`.
+ * Calls live POST /v1/try-on (Gemini VTO when GEMINI_API_KEY is set) using either a Studio
+ * Model Preset (Tier 0, zero personal photo) or the user's opt-in full-body photo (Tier 3).
  */
 export function LookPreviewModal({ visible, onClose, items }: Props) {
   const [tab, setTab] = useState<"tryon" | "flatlay">("tryon");
   const [modelId, setModelId] = useState<StudioModel>("studio:classic_f");
+  const [selfPhotoUri, setSelfPhotoUri] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
-  const [cacheHit, setCacheHit] = useState(false);
-  const renderedKeys = useRef<Set<string>>(new Set());
+  const [statusNote, setStatusNote] = useState("");
+  const [liveUri, setLiveUri] = useState<string | null>(null);
+  const localCache = useRef<Map<string, { uri: string; provider: string }>>(new Map());
+
+  // Check if user already saved an opt-in full-body photo locally on device.
+  useEffect(() => {
+    const f = new File(Paths.document, "profile", "self.jpg");
+    if (f.exists) setSelfPhotoUri(f.uri);
+  }, []);
 
   const itemIds = useMemo(
     () => items.map((x) => x.item?.id).filter((id): id is string => Boolean(id)),
@@ -55,24 +77,97 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
     [modelId, itemIds],
   );
   const palette = [...new Set(items.flatMap((x) => x.item?.colors ?? []))].slice(0, 6);
-  const tryOnSource = useMemo(() => resolveMockTryOn(modelId, itemIds), [modelId, itemIds]);
+  const fallbackSource = useMemo(() => resolveMockTryOn(modelId, itemIds), [modelId, itemIds]);
 
-  // Simulate on-demand VTO call on cache miss, instant on cache hit (matches POST /v1/try-on).
+  const pickSelfPhoto = async (useCamera: boolean) => {
+    const res = useCamera
+      ? await ImagePicker.launchCameraAsync({ quality: 0.85 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85 });
+    if (res.canceled || !res.assets[0]?.uri) return;
+
+    const resized = await manipulateAsync(res.assets[0].uri, [{ resize: { width: 1024 } }], {
+      compress: 0.85,
+      format: SaveFormat.JPEG,
+    });
+    const dir = new Directory(Paths.document, "profile");
+    dir.create({ idempotent: true });
+    const dest = new File(dir, "self.jpg");
+    if (dest.exists) dest.delete();
+    new File(resized.uri).copy(dest);
+    localCache.current.clear();
+    setSelfPhotoUri(dest.uri);
+  };
+
+  const deleteSelfPhoto = () => {
+    const f = new File(Paths.document, "profile", "self.jpg");
+    if (f.exists) f.delete();
+    localCache.current.clear();
+    setSelfPhotoUri(null);
+    setLiveUri(null);
+  };
+
   useEffect(() => {
-    if (!visible || tab !== "tryon" || modelId === "user:opt_in") return;
-    if (renderedKeys.current.has(cacheKey)) {
-      setRendering(false);
-      setCacheHit(true);
+    if (!visible || tab !== "tryon") return;
+    if (modelId === "user:self" && !selfPhotoUri) {
+      setLiveUri(null);
       return;
     }
-    setCacheHit(false);
-    setRendering(true);
-    const t = setTimeout(() => {
-      renderedKeys.current.add(cacheKey);
+
+    const hit = localCache.current.get(cacheKey);
+    if (hit) {
+      setLiveUri(hit.uri.startsWith("data:") || hit.uri.startsWith("http") ? hit.uri : null);
+      setStatusNote(`Loaded from render cache (${hit.provider}) · 0 tokens`);
       setRendering(false);
-    }, 650);
-    return () => clearTimeout(t);
-  }, [visible, tab, modelId, cacheKey]);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      setRendering(true);
+      setStatusNote("Calling /v1/try-on…");
+      try {
+        const modelImageBase64 =
+          modelId === "user:self" ? await readLocalBase64(selfPhotoUri) : undefined;
+        const garments = await Promise.all(
+          items
+            .filter((x): x is { slot: SlotKey; item: ItemRow } => Boolean(x.item))
+            .map(async (x) => ({
+              slot: x.slot,
+              name: x.item.name,
+              imageBase64: await readLocalBase64(x.item.imageCutoutUri),
+            })),
+        );
+        const res = await requestTryOn({ modelId, itemIds, modelImageBase64, garments });
+        if (cancelled) return;
+        localCache.current.set(cacheKey, { uri: res.imageUri, provider: res.provider });
+        const isLiveImage = res.imageUri.startsWith("data:") || res.imageUri.startsWith("http");
+        setLiveUri(isLiveImage ? res.imageUri : null);
+        setStatusNote(
+          isLiveImage
+            ? res.cacheHit
+              ? "Server cache hit (live Gemini) · 0 tokens"
+              : "Rendered live via Gemini Virtual Try-On"
+            : "Mock studio lookbook · Add GEMINI_API_KEY in services/api/.env for live VTO",
+        );
+      } catch {
+        if (cancelled) return;
+        setLiveUri(null);
+        setStatusNote("Offline / API not started · Showing bundled studio preview");
+      } finally {
+        if (!cancelled) setRendering(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, tab, modelId, selfPhotoUri, cacheKey, itemIds, items]);
+
+  const previewSource: ImageSource = liveUri
+    ? { uri: liveUri }
+    : modelId === "user:self" && selfPhotoUri
+      ? { uri: selfPhotoUri }
+      : fallbackSource;
 
   return (
     <Modal
@@ -130,19 +225,24 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
                 ))}
               </ScrollView>
 
-              {modelId === "user:opt_in" ? (
+              {modelId === "user:self" && !selfPhotoUri ? (
                 <Card style={styles.optInCard}>
                   <Ionicons name="shield-checkmark-outline" size={34} color={colors.accent} />
-                  <Text style={styles.optInTitle}>Try Clothes On Yourself (Optional)</Text>
+                  <Text style={styles.optInTitle}>Try Clothes On Yourself (Opt-In)</Text>
                   <Text style={styles.optInBody}>
-                    Upload one full-body reference photo in Private Profile settings to see your
-                    exact fit and drape. Stay on a Studio Model anytime if you prefer zero personal
-                    photos.
+                    Add one full-body reference photo stored privately on your phone. Delete it
+                    anytime, or stay on Studio Model A/B with zero personal photos.
                   </Text>
                   <Button
+                    label="Take Full-Body Photo"
+                    icon={<Ionicons name="camera-outline" size={18} color={colors.onAccent} />}
+                    onPress={() => pickSelfPhoto(true)}
+                  />
+                  <Button
                     variant="secondary"
-                    label="Use Studio Model Instead"
-                    onPress={() => setModelId("studio:classic_f")}
+                    label="Pick From Gallery"
+                    icon={<Ionicons name="images-outline" size={18} color={colors.accent} />}
+                    onPress={() => pickSelfPhoto(false)}
                   />
                 </Card>
               ) : (
@@ -151,11 +251,11 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
                     {rendering ? (
                       <View style={styles.loadingBox}>
                         <Shimmer style={styles.shimmerPortrait} />
-                        <Text style={styles.loadingText}>Dressing Studio Model…</Text>
+                        <Text style={styles.loadingText}>Rendering Try-On…</Text>
                       </View>
                     ) : (
                       <Image
-                        source={tryOnSource}
+                        source={previewSource}
                         contentFit="cover"
                         transition={220}
                         accessibilityLabel="Photorealistic outfit try-on preview"
@@ -164,19 +264,21 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
                     )}
                   </View>
                   <View style={styles.statusStrip}>
-                    <Ionicons
-                      name={cacheHit ? "flash" : "sparkles"}
-                      size={14}
-                      color={colors.accent}
-                    />
-                    <Text style={styles.statusText}>
-                      {rendering
-                        ? "Calling /v1/try-on…"
-                        : cacheHit
-                          ? "Loaded from render cache · 0 tokens spent"
-                          : "Demo studio lookbook preview · Live VTO connects in Phase 1"}
-                    </Text>
+                    <Ionicons name="sparkles" size={14} color={colors.accent} />
+                    <Text style={styles.statusText}>{statusNote}</Text>
                   </View>
+                  {modelId === "user:self" && selfPhotoUri && (
+                    <View style={styles.selfActions}>
+                      <Pressable onPress={() => pickSelfPhoto(false)}>
+                        <Text style={styles.linkText}>Change Photo</Text>
+                      </Pressable>
+                      <Pressable onPress={deleteSelfPhoto}>
+                        <Text style={[styles.linkText, { color: colors.error }]}>
+                          Delete My Photo
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
                 </Card>
               )}
             </>
@@ -272,8 +374,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
     paddingVertical: 4,
+    paddingHorizontal: spacing.sm,
   },
-  statusText: { fontFamily: fonts.ui, fontSize: 11, color: colors.inkMuted },
+  statusText: { fontFamily: fonts.ui, fontSize: 11, color: colors.inkMuted, textAlign: "center" },
+  selfActions: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    paddingBottom: spacing.xs,
+  },
+  linkText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.accent },
   optInCard: { alignItems: "center", gap: spacing.md, paddingVertical: spacing.xl },
   optInTitle: {
     fontFamily: fonts.display,

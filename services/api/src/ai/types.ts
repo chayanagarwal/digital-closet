@@ -7,18 +7,28 @@ export interface Usage {
 }
 
 export interface TagRequest {
-  /** Cut-out image, already resized to <=1024px. */
+  /** Garment image, resized to <=1024px. */
   imageBase64: string;
   mimeType: "image/jpeg" | "image/png" | "image/webp";
   /** Hints computed on-device (dominant colours), to cut model work. */
   hints?: { dominantColors?: string[] };
 }
 
+export interface TryOnGarmentInput {
+  slot: string;
+  name: string;
+  imageBase64?: string;
+}
+
 export interface TryOnRequest {
-  /** Either a studio preset (e.g. `studio:classic_f`) for shy/Tier-0 users, or `user:<id>` (opt-in Tier 3). */
+  /** Studio preset (e.g. `studio:classic_f`) for shy/Tier-0 users, or `user:self` (opt-in Tier 3). */
   modelId: string;
-  /** Ordered garment descriptors/IDs being dressed onto the model. */
+  /** Garment IDs being dressed onto the model (used for cache key). */
   itemIds: string[];
+  /** Optional base64 full-body photo when user opts into Tier-3 try-on on themselves. */
+  modelImageBase64?: string;
+  /** Optional garment images & labels for live VTO rendering. */
+  garments?: TryOnGarmentInput[];
   styleHint?: string;
 }
 

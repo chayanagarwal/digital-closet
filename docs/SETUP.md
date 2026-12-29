@@ -38,6 +38,20 @@ pnpm typecheck && pnpm test && pnpm lint
 pnpm eval
 ```
 
+## Real Phone Testing (Samsung Galaxy S26 Ultra / Android / iPhone)
+
+1. **Start the API** (for AI tagging & live Try-On):
+   - Optional: copy `services/api/.env.example` → `services/api/.env` and add your `GEMINI_API_KEY` (leave empty for free mock mode).
+   - Run `pnpm dev:api` (listens on `0.0.0.0:8787`; the phone auto-discovers your Mac's LAN IP via Expo!).
+2. **Option A — Over Wi-Fi (fastest, no cable):**
+   - Install **Expo Go** from Google Play on your S26 Ultra.
+   - Connect Mac & S26 Ultra to the same Wi-Fi.
+   - Run `pnpm dev:mobile` and scan the QR code (or open `exp://<your-mac-ip>:8081` in Expo Go).
+3. **Option B — Over USB-C cable:**
+   - Enable USB Debugging on your S26 Ultra and plug it into the Mac.
+   - Forward Metro & API ports: `adb reverse tcp:8081 tcp:8081 && adb reverse tcp:8787 tcp:8787`.
+   - Run `pnpm dev:mobile` and press `a`.
+
 ## Notes
 
 - pnpm 12 blocks dependency build scripts by default; approved ones live in `allowBuilds` in `pnpm-workspace.yaml`.

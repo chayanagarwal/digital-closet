@@ -1,48 +1,93 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { cors } from "hono/cors";
 import { AiGateway } from "./ai/gateway";
+import { GeminiProvider } from "./ai/gemini";
 import { MemoryBudget, MemoryJobLog, MemoryTagCache, MemoryTryOnCache } from "./ai/memory";
 import { MockProvider } from "./ai/mock";
+import { MODEL_IDS } from "./ai/models";
+import { BudgetExceededError, type TryOnGarmentInput } from "./ai/types";
+
+function defaultProvider() {
+  const mode = process.env.AI_MODE;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (mode !== "mock" && apiKey) return new GeminiProvider(apiKey);
+  return new MockProvider();
+}
 
 export function createApp(gateway?: AiGateway) {
+  const provider = defaultProvider();
   const gw =
     gateway ??
     new AiGateway({
-      provider: new MockProvider(), // real provider arrives with P1-05 after P0-07
+      provider,
       cache: new MemoryTagCache(),
       tryOnCache: new MemoryTryOnCache(),
       budget: new MemoryBudget(),
       jobs: new MemoryJobLog(),
-      dailyTokenBudget: 200_000,
+      dailyTokenBudget: 500_000,
     });
 
   const app = new Hono();
+  app.use("*", cors());
 
-  app.get("/health", (c) => c.json({ ok: true, aiMode: process.env.AI_MODE ?? "mock" }));
+  app.get("/health", (c) =>
+    c.json({
+      ok: true,
+      aiMode: provider.name,
+      models: MODEL_IDS,
+    }),
+  );
 
-  // Dev-only smoke route to prove the gateway pipeline end-to-end. Replaced by POST /v1/items in P1-04.
-  app.post("/v1/dev/tag", async (c) => {
-    const body = (await c.req.json()) as { imageBase64?: string; imageHash?: string };
+  // Phase 1 garment analysis route: hash-cached structured Gemini tagging.
+  const handleAnalyze = async (c: Context) => {
+    const body = (await c.req.json()) as {
+      imageBase64?: string;
+      imageHash?: string;
+      mimeType?: "image/jpeg" | "image/png" | "image/webp";
+    };
     if (!body.imageBase64 || !body.imageHash) {
       return c.json({ error: "imageBase64 and imageHash required" }, 400);
     }
-    const result = await gw.tagItem("dev-user", body.imageHash, {
-      imageBase64: body.imageBase64,
-      mimeType: "image/jpeg",
-    });
-    return c.json(result);
-  });
+    try {
+      const result = await gw.tagItem("dev-user", body.imageHash, {
+        imageBase64: body.imageBase64,
+        mimeType: body.mimeType ?? "image/jpeg",
+      });
+      return c.json({ ...result, provider: provider.name });
+    } catch (err) {
+      if (err instanceof BudgetExceededError) return c.json({ error: err.message }, 429);
+      const msg = err instanceof Error ? err.message : "Tagging failed";
+      return c.json({ error: msg }, 502);
+    }
+  };
+
+  app.post("/v1/dev/tag", handleAnalyze);
+  app.post("/v1/items/analyze", handleAnalyze);
 
   // On-demand Photorealistic Try-On (docs/TRD.md §6). Cached by (modelId, sorted itemIds).
   app.post("/v1/try-on", async (c) => {
-    const body = (await c.req.json()) as { modelId?: string; itemIds?: string[] };
+    const body = (await c.req.json()) as {
+      modelId?: string;
+      itemIds?: string[];
+      modelImageBase64?: string;
+      garments?: TryOnGarmentInput[];
+    };
     if (!body.modelId || !Array.isArray(body.itemIds) || body.itemIds.length === 0) {
       return c.json({ error: "modelId and non-empty itemIds required" }, 400);
     }
-    const result = await gw.tryOn("dev-user", {
-      modelId: body.modelId,
-      itemIds: body.itemIds,
-    });
-    return c.json(result);
+    try {
+      const result = await gw.tryOn("dev-user", {
+        modelId: body.modelId,
+        itemIds: body.itemIds,
+        modelImageBase64: body.modelImageBase64,
+        garments: body.garments,
+      });
+      return c.json({ ...result, provider: provider.name });
+    } catch (err) {
+      if (err instanceof BudgetExceededError) return c.json({ error: err.message }, 429);
+      const msg = err instanceof Error ? err.message : "Try-on failed";
+      return c.json({ error: msg }, 502);
+    }
   });
 
   return app;
