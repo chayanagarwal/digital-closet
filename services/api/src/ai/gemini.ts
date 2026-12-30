@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { GoogleGenAI, Type } from "@google/genai";
 import { CATEGORIES, COLOR_NAMES, ItemTags } from "@wardrobe/schemas";
 import { EMBEDDING_DIM, MODEL_IDS } from "./models";
@@ -23,6 +25,14 @@ const STUDIO_MODEL_DESCRIPTIONS: Record<string, string> = {
   "studio:menswear":
     "a realistic young man fashion model with an average build, relaxed natural standing pose, soft editorial lighting, against a clean seamless warm off-white (#F6EFEC) studio backdrop",
 };
+
+const SAMPLE_CLOTHES_DIR = resolve(process.cwd(), "../../apps/mobile/assets/sample-clothes");
+
+function loadSampleGarmentBase64(sampleKey?: string): string | undefined {
+  if (!sampleKey || !/^[a-z0-9-]+$/.test(sampleKey)) return undefined;
+  const p = resolve(SAMPLE_CLOTHES_DIR, `${sampleKey}.jpg`);
+  return existsSync(p) ? readFileSync(p).toString("base64") : undefined;
+}
 
 function extractUsage(meta?: { promptTokenCount?: number; candidatesTokenCount?: number }): Usage {
   return {
@@ -153,10 +163,11 @@ export class GeminiProvider implements AiProvider {
     }
 
     const garmentLines: string[] = [];
-    for (const g of req.garments ?? []) {
-      garmentLines.push(`- ${g.slot.toUpperCase()}: ${g.name}`);
-      if (g.imageBase64) {
-        parts.push({ inlineData: { mimeType: "image/jpeg", data: g.imageBase64 } });
+    for (const [idx, g] of (req.garments ?? []).entries()) {
+      const imgData = g.imageBase64 ?? loadSampleGarmentBase64(g.sampleKey);
+      garmentLines.push(`- Garment ${idx + 1} (${g.slot.toUpperCase()}): ${g.name}`);
+      if (imgData) {
+        parts.push({ inlineData: { mimeType: "image/jpeg", data: imgData } });
       }
     }
 
@@ -166,9 +177,12 @@ export class GeminiProvider implements AiProvider {
 
     parts.push({
       text: [
-        `Generate a single photorealistic full-body head-to-toe editorial fashion try-on photograph of ${subject}, naturally wearing all of the provided clothing items:`,
+        `Generate a single photorealistic full-body head-to-toe editorial fashion try-on photograph of ${subject}.`,
+        "STRICT FAITHFULNESS RULES:",
+        "1. Dress the person in ONLY and EXACTLY the attached garment images listed below — copy every garment's exact colour, pattern, fabric, silhouette, and footwear faithfully.",
+        "2. Do NOT add any jacket, bag, hat, or accessory that is not listed below, and do NOT substitute colours or styles.",
         garmentLines.join("\n") || `- Outfit item IDs: ${req.itemIds.join(", ")}`,
-        "Maintain exact garment colours, fabric textures, patterns, realistic drape, tucking, layering order, and natural shadows. Keep shoes fully visible. Clean seamless warm off-white (#F6EFEC) studio backdrop. No text, no collage, no split frames.",
+        "3. Render realistic fabric drape, natural shadows, full body head-to-toe with shoes clearly visible, on a seamless warm off-white (#F6EFEC) studio backdrop. No text, no collage, no split frames.",
       ].join("\n"),
     });
 

@@ -105,17 +105,18 @@ export class MockProvider implements AiProvider {
   }
 
   async tryOn(req: TryOnRequest) {
-    const key = [...req.itemIds].sort().join(",");
-    const preset = key.includes("d-dress-3")
-      ? "tryon:dress-black-gown"
-      : key.includes("d-dress-")
-        ? "tryon:dress-sage-heels"
-        : key.includes("d-layer-2")
-          ? "tryon:layered-leather-dark"
-          : key.includes("d-top-3")
-            ? "tryon:separates-shirt-cream"
-            : "tryon:separates-white-jeans";
-    return { imageUri: preset, usage: { inputTokens: 0, outputTokens: 0 } };
+    // Only return a pre-rendered demo look when the outfit EXACTLY matches one — never show wrong clothes!
+    const exactKey = [...req.itemIds].sort().join(",");
+    const EXACT_DEMOS: Record<string, string> = {
+      "d-dress-1,d-shoe-3": "tryon:dress-sage-heels",
+      "d-acc-1,d-dress-3,d-shoe-2": "tryon:dress-black-gown",
+      "d-dress-3,d-shoe-2": "tryon:dress-black-gown",
+      "d-bot-1,d-shoe-1,d-top-3": "tryon:separates-shirt-cream",
+      "d-bag-1,d-bot-4,d-layer-2,d-shoe-2,d-top-1": "tryon:layered-leather-dark",
+      "d-bot-4,d-layer-2,d-shoe-2,d-top-1": "tryon:layered-leather-dark",
+    };
+    const match = EXACT_DEMOS[exactKey];
+    return { imageUri: match ?? "", usage: { inputTokens: 0, outputTokens: 0 } };
   }
 }
 

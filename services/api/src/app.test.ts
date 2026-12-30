@@ -39,5 +39,13 @@ describe("api", () => {
       headers: { "content-type": "application/json" },
     });
     expect(await r2.json()).toMatchObject({ cacheHit: true, imageUri: "tryon:dress-sage-heels" });
+
+    // Custom combos never return a fake/mismatched lookbook image in mock mode.
+    const custom = await app.request("/v1/try-on", {
+      method: "POST",
+      body: JSON.stringify({ modelId: "studio:classic_f", itemIds: ["d-top-4", "d-bot-2"] }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(await custom.json()).toMatchObject({ imageUri: "" });
   });
 });

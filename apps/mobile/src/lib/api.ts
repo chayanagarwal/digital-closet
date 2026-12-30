@@ -55,7 +55,7 @@ export async function requestTryOn(payload: {
   modelId: string;
   itemIds: string[];
   modelImageBase64?: string;
-  garments?: { slot: string; name: string; imageBase64?: string }[];
+  garments?: { slot: string; name: string; imageBase64?: string; sampleKey?: string }[];
 }): Promise<TryOnApiResponse> {
   const res = await fetch(`${getApiBaseUrl()}/v1/try-on`, {
     method: "POST",

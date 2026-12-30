@@ -39,8 +39,14 @@ describe("AiGateway", () => {
 
   it("caches virtual try-on renders regardless of itemIds order", async () => {
     const { gw, jobs } = setup();
-    const first = await gw.tryOn("u1", { modelId: "studio:classic_f", itemIds: ["b", "a"] });
-    const second = await gw.tryOn("u1", { modelId: "studio:classic_f", itemIds: ["a", "b"] });
+    const first = await gw.tryOn("u1", {
+      modelId: "studio:classic_f",
+      itemIds: ["d-shoe-3", "d-dress-1"],
+    });
+    const second = await gw.tryOn("u1", {
+      modelId: "studio:classic_f",
+      itemIds: ["d-dress-1", "d-shoe-3"],
+    });
     expect(first.cacheHit).toBe(false);
     expect(second.cacheHit).toBe(true);
     expect(second.imageUri).toBe(first.imageUri);

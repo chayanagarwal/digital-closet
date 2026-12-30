@@ -29,7 +29,7 @@ export const SAMPLE_IMAGES: Record<string, ImageSource> = {
   "sample:acc-silver-aviators": require("../../../assets/sample-clothes/acc-silver-aviators.jpg"),
 };
 
-/** Photorealistic full-body Try-On Studio renders (mock VTO cache for dev/demo). */
+/** Photorealistic full-body Try-On Studio renders (used ONLY for exact outfit matches in mock mode). */
 export const TRYON_PREVIEWS = {
   "tryon:dress-sage-heels":
     require("../../../assets/tryon-previews/dress-sage-heels.jpg") as ImageSource,
@@ -47,15 +47,19 @@ export function resolveItemImage(uri: string | null | undefined): ImageSource | 
   return { uri };
 }
 
-/** Picks the closest mock photorealistic studio render for the current outfit + chosen model preset. */
-export function resolveMockTryOn(modelPreset: string, itemIds: string[]): ImageSource {
-  if (modelPreset === "studio:menswear") return TRYON_PREVIEWS["tryon:separates-shirt-cream"];
-  if (itemIds.includes("d-dress-3")) return TRYON_PREVIEWS["tryon:dress-black-gown"];
-  if (itemIds.some((id) => id.startsWith("d-dress-"))) {
-    return TRYON_PREVIEWS["tryon:dress-sage-heels"];
-  }
-  if (itemIds.includes("d-top-3") && !itemIds.some((id) => id.startsWith("d-layer-"))) {
-    return TRYON_PREVIEWS["tryon:separates-shirt-cream"];
-  }
-  return TRYON_PREVIEWS["tryon:layered-leather-dark"];
+/**
+ * Returns a pre-rendered demo Try-On ONLY when the outfit's exact items match the photo.
+ * Never shows a model wearing the wrong clothes! Any other combination requires live Gemini VTO.
+ */
+export function resolveExactMockTryOn(itemIds: string[]): ImageSource | null {
+  const key = [...itemIds].sort().join(",");
+  const map: Record<string, ImageSource> = {
+    "d-dress-1,d-shoe-3": TRYON_PREVIEWS["tryon:dress-sage-heels"],
+    "d-dress-3,d-shoe-2": TRYON_PREVIEWS["tryon:dress-black-gown"],
+    "d-acc-1,d-dress-3,d-shoe-2": TRYON_PREVIEWS["tryon:dress-black-gown"],
+    "d-bot-1,d-shoe-1,d-top-3": TRYON_PREVIEWS["tryon:separates-shirt-cream"],
+    "d-bot-4,d-layer-2,d-shoe-2,d-top-1": TRYON_PREVIEWS["tryon:layered-leather-dark"],
+    "d-bag-1,d-bot-4,d-layer-2,d-shoe-2,d-top-1": TRYON_PREVIEWS["tryon:layered-leather-dark"],
+  };
+  return map[key] ?? null;
 }

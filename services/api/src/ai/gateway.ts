@@ -80,7 +80,7 @@ export class AiGateway {
     }
 
     const { imageUri, usage } = await this.d.provider.tryOn(req);
-    await this.d.tryOnCache?.set(key, imageUri);
+    if (imageUri) await this.d.tryOnCache?.set(key, imageUri);
     await this.d.budget.add(userId, day, usage.inputTokens + usage.outputTokens);
     await this.log(
       userId,

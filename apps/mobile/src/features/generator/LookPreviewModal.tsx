@@ -20,7 +20,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { ItemRow } from "../../db/schema";
 import { requestTryOn } from "../../lib/api";
 import { ItemVisual } from "../closet/ItemCard";
-import { resolveMockTryOn } from "../closet/sampleImages";
+import { resolveExactMockTryOn } from "../closet/sampleImages";
 import { swatch } from "../closet/seed";
 import type { SlotKey } from "./useGenerator";
 
@@ -50,8 +50,10 @@ async function readLocalBase64(uri: string | null | undefined): Promise<string |
 
 /**
  * Photorealistic Try-On Studio & Flat-Lay Preview (docs/TRD.md §6, ADR D-06).
- * Calls live POST /v1/try-on (Gemini VTO when GEMINI_API_KEY is set) using either a Studio
- * Model Preset (Tier 0, zero personal photo) or the user's opt-in full-body photo (Tier 3).
+ * Strictly faithful: NEVER displays a model wearing the wrong clothes!
+ * - In live Gemini mode (`GEMINI_API_KEY` set), sends exact pixels of every selected garment.
+ * - In mock/offline mode, renders a pre-rendered studio photo ONLY on an exact outfit match;
+ *   for any custom combo, shows an honest setup card + exact Flat-Lay board.
  */
 export function LookPreviewModal({ visible, onClose, items }: Props) {
   const [tab, setTab] = useState<"tryon" | "flatlay">("tryon");
@@ -62,7 +64,6 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
   const [liveUri, setLiveUri] = useState<string | null>(null);
   const localCache = useRef<Map<string, { uri: string; provider: string }>>(new Map());
 
-  // Check if user already saved an opt-in full-body photo locally on device.
   useEffect(() => {
     const f = new File(Paths.document, "profile", "self.jpg");
     if (f.exists) setSelfPhotoUri(f.uri);
@@ -77,7 +78,10 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
     [modelId, itemIds],
   );
   const palette = [...new Set(items.flatMap((x) => x.item?.colors ?? []))].slice(0, 6);
-  const fallbackSource = useMemo(() => resolveMockTryOn(modelId, itemIds), [modelId, itemIds]);
+  const exactDemoSource = useMemo(
+    () => (modelId === "user:self" ? null : resolveExactMockTryOn(itemIds)),
+    [modelId, itemIds],
+  );
 
   const pickSelfPhoto = async (useCamera: boolean) => {
     const res = useCamera
@@ -135,24 +139,38 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
               slot: x.slot,
               name: x.item.name,
               imageBase64: await readLocalBase64(x.item.imageCutoutUri),
+              sampleKey: x.item.imageCutoutUri?.startsWith("sample:")
+                ? x.item.imageCutoutUri.replace("sample:", "")
+                : undefined,
             })),
         );
         const res = await requestTryOn({ modelId, itemIds, modelImageBase64, garments });
         if (cancelled) return;
-        localCache.current.set(cacheKey, { uri: res.imageUri, provider: res.provider });
         const isLiveImage = res.imageUri.startsWith("data:") || res.imageUri.startsWith("http");
-        setLiveUri(isLiveImage ? res.imageUri : null);
-        setStatusNote(
-          isLiveImage
-            ? res.cacheHit
+        if (isLiveImage) {
+          localCache.current.set(cacheKey, { uri: res.imageUri, provider: res.provider });
+          setLiveUri(res.imageUri);
+          setStatusNote(
+            res.cacheHit
               ? "Server cache hit (live Gemini) · 0 tokens"
-              : "Rendered live via Gemini Virtual Try-On"
-            : "Mock studio lookbook · Add GEMINI_API_KEY in services/api/.env for live VTO",
-        );
+              : "Rendered live via Gemini Virtual Try-On",
+          );
+        } else {
+          setLiveUri(null);
+          setStatusNote(
+            exactDemoSource
+              ? "Exact pre-rendered sample look (mock mode)"
+              : "Mock mode · Live Gemini key needed to render custom combinations",
+          );
+        }
       } catch {
         if (cancelled) return;
         setLiveUri(null);
-        setStatusNote("Offline / API not started · Showing bundled studio preview");
+        setStatusNote(
+          exactDemoSource
+            ? "Offline · Showing exact pre-rendered sample look"
+            : "API offline · Connect live Gemini API to render this custom look",
+        );
       } finally {
         if (!cancelled) setRendering(false);
       }
@@ -161,13 +179,9 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [visible, tab, modelId, selfPhotoUri, cacheKey, itemIds, items]);
+  }, [visible, tab, modelId, selfPhotoUri, cacheKey, itemIds, items, exactDemoSource]);
 
-  const previewSource: ImageSource = liveUri
-    ? { uri: liveUri }
-    : modelId === "user:self" && selfPhotoUri
-      ? { uri: selfPhotoUri }
-      : fallbackSource;
+  const matchedPreviewSource: ImageSource | null = liveUri ? { uri: liveUri } : exactDemoSource;
 
   return (
     <Modal
@@ -180,7 +194,7 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
         <View style={styles.topRow}>
           <View>
             <Text style={styles.heading}>Try-On Studio</Text>
-            <Text style={styles.subtitle}>ON-DEMAND AI PREVIEW · CACHED PER LOOK</Text>
+            <Text style={styles.subtitle}>FAITHFUL AI TRY-ON · NEVER SHOWS WRONG CLOTHES</Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -245,23 +259,25 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
                     onPress={() => pickSelfPhoto(false)}
                   />
                 </Card>
-              ) : (
+              ) : rendering ? (
                 <Card style={styles.stageCard}>
                   <View style={styles.portraitWrap}>
-                    {rendering ? (
-                      <View style={styles.loadingBox}>
-                        <Shimmer style={styles.shimmerPortrait} />
-                        <Text style={styles.loadingText}>Rendering Try-On…</Text>
-                      </View>
-                    ) : (
-                      <Image
-                        source={previewSource}
-                        contentFit="cover"
-                        transition={220}
-                        accessibilityLabel="Photorealistic outfit try-on preview"
-                        style={styles.portrait}
-                      />
-                    )}
+                    <View style={styles.loadingBox}>
+                      <Shimmer style={styles.shimmerPortrait} />
+                      <Text style={styles.loadingText}>Dressing model in your exact pieces…</Text>
+                    </View>
+                  </View>
+                </Card>
+              ) : matchedPreviewSource ? (
+                <Card style={styles.stageCard}>
+                  <View style={styles.portraitWrap}>
+                    <Image
+                      source={matchedPreviewSource}
+                      contentFit="cover"
+                      transition={220}
+                      accessibilityLabel="Photorealistic outfit try-on preview"
+                      style={styles.portrait}
+                    />
                   </View>
                   <View style={styles.statusStrip}>
                     <Ionicons name="sparkles" size={14} color={colors.accent} />
@@ -278,6 +294,33 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
                         </Text>
                       </Pressable>
                     </View>
+                  )}
+                </Card>
+              ) : (
+                <Card style={styles.optInCard}>
+                  <Ionicons name="key-outline" size={32} color={colors.accent} />
+                  <Text style={styles.optInTitle}>Live Gemini Key Needed for Custom Try-On</Text>
+                  <Text style={styles.optInBody}>
+                    We won&apos;t show a fake photo wearing different clothes. Add your{" "}
+                    GEMINI_API_KEY in services/api/.env to render a photorealistic try-on of these
+                    exact pieces:
+                  </Text>
+                  <View style={styles.miniRow}>
+                    {items.map(({ slot, item }) =>
+                      item ? <ItemVisual key={slot} item={item} size={68} /> : null,
+                    )}
+                  </View>
+                  <Button
+                    variant="secondary"
+                    label="View Exact Flat-Lay Instead"
+                    onPress={() => setTab("flatlay")}
+                  />
+                  {modelId === "user:self" && selfPhotoUri && (
+                    <Pressable onPress={deleteSelfPhoto}>
+                      <Text style={[styles.linkText, { color: colors.error }]}>
+                        Delete My Saved Photo
+                      </Text>
+                    </Pressable>
                   )}
                 </Card>
               )}
@@ -397,6 +440,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
   },
+  miniRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.xs },
   flatlayCard: { paddingVertical: spacing.lg },
   flatlayGrid: {
     flexDirection: "row",

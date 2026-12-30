@@ -18,6 +18,8 @@ export interface TryOnGarmentInput {
   slot: string;
   name: string;
   imageBase64?: string;
+  /** Optional bundled sample key (e.g. `top-white-drape`) so the API can attach the exact pixels. */
+  sampleKey?: string;
 }
 
 export interface TryOnRequest {
