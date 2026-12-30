@@ -72,8 +72,9 @@ export function ItemCard({ item }: { item: ItemRow }) {
 const styles = StyleSheet.create({
   photoFrame: {
     borderRadius: radius.chip,
-    backgroundColor: "transparent",
-    overflow: "visible",
+    backgroundColor: colors.bg,
+    padding: 6,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
   },
