@@ -5,6 +5,8 @@ dist
 build
 /apps/mobile/ios
 /apps/mobile/android
+.gradle/
+**/build/
 *.log
 .env
 .env.*
