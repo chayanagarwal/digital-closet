@@ -18,7 +18,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type { ItemRow } from "../../db/schema";
+import type { ItemRow, StylePreference } from "../../db/schema";
 import { requestTryOn } from "../../lib/api";
 import { ItemVisual } from "../closet/ItemCard";
 import { resolveExactMockTryOn } from "../closet/sampleImages";
@@ -30,14 +30,15 @@ interface Props {
   onClose: () => void;
   items: { slot: SlotKey; item?: ItemRow }[];
   outfitScore?: OutfitScore;
+  stylePreference?: StylePreference | null;
   contextLabel?: string;
 }
 
 type StudioModel = "studio:classic_f" | "studio:menswear" | "user:self";
 
-const MODEL_OPTIONS: { id: StudioModel; label: string }[] = [
-  { id: "studio:classic_f", label: "Studio Model A" },
-  { id: "studio:menswear", label: "Studio Model B" },
+const ALL_MODEL_OPTIONS: { id: StudioModel; label: string }[] = [
+  { id: "studio:menswear", label: "Male Studio Model" },
+  { id: "studio:classic_f", label: "Female Studio Model" },
   { id: "user:self", label: "Your Photo (Opt-In)" },
 ];
 
@@ -58,15 +59,41 @@ async function readLocalBase64(uri: string | null | undefined): Promise<string |
  * - Caches every rendered look by `(modelId, sorted itemIds)` so re-viewing is instant.
  * - Tab 2 shows the instant Styled Look Board + Match Score + Why It Works breakdown.
  */
-export function LookPreviewModal({ visible, onClose, items, outfitScore, contextLabel }: Props) {
+export function LookPreviewModal({
+  visible,
+  onClose,
+  items,
+  outfitScore,
+  stylePreference,
+  contextLabel,
+}: Props) {
+  const defaultModel: StudioModel =
+    stylePreference === "menswear" ? "studio:menswear" : "studio:classic_f";
+  const modelOptions = useMemo(
+    () =>
+      stylePreference === "menswear"
+        ? ALL_MODEL_OPTIONS.filter((m) => m.id !== "studio:classic_f")
+        : stylePreference === "womenswear"
+          ? ALL_MODEL_OPTIONS.filter((m) => m.id !== "studio:menswear")
+          : ALL_MODEL_OPTIONS,
+    [stylePreference],
+  );
+
   const [tab, setTab] = useState<"tryon" | "board">("tryon");
-  const [modelId, setModelId] = useState<StudioModel>("studio:classic_f");
+  const [modelId, setModelId] = useState<StudioModel>(defaultModel);
   const [selfPhotoUri, setSelfPhotoUri] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const [statusNote, setStatusNote] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [liveUri, setLiveUri] = useState<string | null>(null);
   const localCache = useRef<Map<string, { uri: string; provider: string }>>(new Map());
+
+  // Keep studio model aligned when user changes Menswear/Womenswear preference.
+  useEffect(() => {
+    if (modelId !== "user:self" && modelId !== defaultModel && stylePreference !== "all") {
+      setModelId(defaultModel);
+    }
+  }, [defaultModel, modelId, stylePreference]);
 
   useEffect(() => {
     const f = new File(Paths.document, "profile", "self.jpg");
@@ -88,7 +115,7 @@ export function LookPreviewModal({ visible, onClose, items, outfitScore, context
   );
   const palette = [...new Set(items.flatMap((x) => x.item?.colors ?? []))].slice(0, 6);
   const exactDemoSource = useMemo(
-    () => (modelId === "user:self" ? null : resolveExactMockTryOn(itemIds)),
+    () => (modelId === "user:self" ? null : resolveExactMockTryOn(modelId, itemIds)),
     [modelId, itemIds],
   );
 
@@ -237,7 +264,7 @@ export function LookPreviewModal({ visible, onClose, items, outfitScore, context
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.modelRow}
               >
-                {MODEL_OPTIONS.map((m) => (
+                {modelOptions.map((m) => (
                   <Pressable
                     key={m.id}
                     accessibilityRole="button"

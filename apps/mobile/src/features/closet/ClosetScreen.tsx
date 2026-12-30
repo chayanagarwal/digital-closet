@@ -4,11 +4,12 @@ import { useMemo, useState } from "react";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ItemRow } from "../../db/schema";
+import { useUserPrefs } from "../profile/useUserPrefs";
 import { ItemCard } from "./ItemCard";
 import { ItemDetailModal } from "./ItemDetailModal";
 import { useCloset } from "./useCloset";
 
-const FILTERS = [
+const BASE_FILTERS = [
   { key: "all", label: "All" },
   { key: "mine", label: "My Scans" },
   { key: "top", label: "Tops" },
@@ -20,9 +21,16 @@ const FILTERS = [
 ] as const;
 
 export function ClosetScreen() {
-  const closet = useCloset();
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
+  const { stylePreference } = useUserPrefs();
+  const closet = useCloset(stylePreference);
+  const [filter, setFilter] = useState<(typeof BASE_FILTERS)[number]["key"]>("all");
   const [selected, setSelected] = useState<ItemRow | null>(null);
+
+  const hasDresses = useMemo(() => closet.some((i) => i.category === "dress"), [closet]);
+  const filters = useMemo(
+    () => BASE_FILTERS.filter((f) => f.key !== "dress" || hasDresses),
+    [hasDresses],
+  );
 
   const scannedCount = useMemo(() => closet.filter((i) => !i.id.startsWith("d-")).length, [closet]);
 
@@ -49,7 +57,7 @@ export function ClosetScreen() {
         style={styles.filterBar}
         contentContainerStyle={styles.filterContent}
       >
-        {FILTERS.map((f) => (
+        {filters.map((f) => (
           <Pill
             key={f.key}
             label={f.label}

@@ -4,25 +4,61 @@ import * as Device from "expo-device";
 import { Platform } from "react-native";
 
 /**
- * Resolves the local Hono API URL automatically:
- * 1. EXPO_PUBLIC_API_URL if explicitly set
- * 2. The Metro LAN host IP from Expo Go (Wi-Fi)
- * 3. On a physical USB Android phone (adb reverse tcp:8787 tcp:8787) -> 127.0.0.1:8787
- * 4. On Android emulator -> 10.0.2.2:8787
+ * Builds candidate API base URLs in priority order:
+ * 1. Explicit EXPO_PUBLIC_API_URL
+ * 2. Physical USB Android (`127.0.0.1:8787` via `adb reverse`) — zero Wi-Fi/firewall issues!
+ * 3. Android emulator (`10.0.2.2:8787`)
+ * 4. Metro LAN IP (`http://<mac-ip>:8787`) for Wi-Fi-only connections
  */
-export function getApiBaseUrl(): string {
+export function getApiCandidateUrls(): string[] {
+  const urls: string[] = [];
   const explicit = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (explicit) return explicit.replace(/\/$/, "");
+  if (explicit) urls.push(explicit.replace(/\/$/, ""));
+
+  if (Platform.OS === "android" && !Device.isDevice) {
+    urls.push("http://10.0.2.2:8787");
+  } else {
+    urls.push("http://127.0.0.1:8787");
+  }
 
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri) {
     const host = hostUri.split(":")[0];
     if (host && host !== "localhost" && host !== "127.0.0.1") {
-      return `http://${host}:8787`;
+      urls.push(`http://${host}:8787`);
     }
   }
-  if (Platform.OS === "android" && !Device.isDevice) return "http://10.0.2.2:8787";
-  return "http://127.0.0.1:8787";
+  return [...new Set(urls)];
+}
+
+async function postJson<T>(path: string, body: unknown, timeoutMs = 90_000): Promise<T> {
+  const candidates = getApiCandidateUrls();
+  let lastErr: Error = new Error("API unreachable");
+
+  for (const base of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`HTTP ${res.status}: ${txt.slice(0, 120)}`);
+      }
+      return (await res.json()) as T;
+    } catch (e) {
+      clearTimeout(timer);
+      lastErr = e instanceof Error ? e : new Error(String(e));
+      // If we got an HTTP 4xx/5xx from the server, don't retry other interfaces.
+      if (lastErr.message.startsWith("HTTP ")) throw lastErr;
+    }
+  }
+  throw lastErr;
 }
 
 export interface AnalyzeResponse {
@@ -31,20 +67,15 @@ export interface AnalyzeResponse {
   provider: string;
 }
 
-export async function analyzeGarmentPhoto(
+export function analyzeGarmentPhoto(
   imageBase64: string,
   imageHash: string,
 ): Promise<AnalyzeResponse> {
-  const res = await fetch(`${getApiBaseUrl()}/v1/items/analyze`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ imageBase64, imageHash, mimeType: "image/jpeg" }),
-  });
-  if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`API ${res.status}: ${txt.slice(0, 120)}`);
-  }
-  return (await res.json()) as AnalyzeResponse;
+  return postJson<AnalyzeResponse>(
+    "/v1/items/analyze",
+    { imageBase64, imageHash, mimeType: "image/jpeg" },
+    30_000,
+  );
 }
 
 export interface TryOnApiResponse {
@@ -54,20 +85,11 @@ export interface TryOnApiResponse {
   provider: string;
 }
 
-export async function requestTryOn(payload: {
+export function requestTryOn(payload: {
   modelId: string;
   itemIds: string[];
   modelImageBase64?: string;
   garments?: { slot: string; name: string; imageBase64?: string; sampleKey?: string }[];
 }): Promise<TryOnApiResponse> {
-  const res = await fetch(`${getApiBaseUrl()}/v1/try-on`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Try-On API ${res.status}: ${txt.slice(0, 120)}`);
-  }
-  return (await res.json()) as TryOnApiResponse;
+  return postJson<TryOnApiResponse>("/v1/try-on", payload, 120_000);
 }

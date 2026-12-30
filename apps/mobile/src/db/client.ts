@@ -12,6 +12,7 @@ sqlite.execSync(`
     image_cutout_uri TEXT,
     category TEXT NOT NULL,
     subcategory TEXT NOT NULL DEFAULT 'other',
+    gender TEXT NOT NULL DEFAULT 'unisex',
     colors TEXT NOT NULL,
     pattern TEXT NOT NULL DEFAULT 'solid',
     material TEXT NOT NULL DEFAULT 'unknown',
@@ -40,11 +41,20 @@ sqlite.execSync(`
     worn_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS user_prefs (
+    id TEXT PRIMARY KEY NOT NULL,
+    style_preference TEXT,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 const cols = sqlite.getAllSync<{ name: string }>("PRAGMA table_info(items)");
 if (!cols.some((c) => c.name === "metadata")) {
   sqlite.execSync("ALTER TABLE items ADD COLUMN metadata TEXT");
+}
+if (!cols.some((c) => c.name === "gender")) {
+  sqlite.execSync("ALTER TABLE items ADD COLUMN gender TEXT NOT NULL DEFAULT 'unisex'");
 }
 
 export const db = drizzle(sqlite, { schema });

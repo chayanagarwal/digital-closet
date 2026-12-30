@@ -12,7 +12,9 @@ function loadBaseModelBuffer(modelId: string, modelImageBase64?: string): Buffer
   if (modelImageBase64) return Buffer.from(modelImageBase64, "base64");
   const candidate =
     modelId === "studio:menswear"
-      ? resolve(TRYON_DIR, "separates-shirt-cream.jpg")
+      ? existsSync(resolve(TRYON_DIR, "base-model-m.jpg"))
+        ? resolve(TRYON_DIR, "base-model-m.jpg")
+        : resolve(TRYON_DIR, "separates-shirt-cream.jpg")
       : existsSync(resolve(TRYON_DIR, "base-model-f.jpg"))
         ? resolve(TRYON_DIR, "base-model-f.jpg")
         : resolve(TRYON_DIR, "dress-sage-heels.jpg");
@@ -63,10 +65,37 @@ async function runOotdPass(
 }
 
 /**
+ * Fallback to `yisol/IDM-VTON` (also free HuggingFace ZeroGPU) if OOTDiffusion is busy.
+ */
+async function runIdmVtonFallback(
+  personBuf: Buffer,
+  garmentBuf: Buffer,
+  garmentDesc: string,
+): Promise<Buffer> {
+  const client = await Client.connect("yisol/IDM-VTON");
+  const personBlob = new Blob([new Uint8Array(personBuf)], { type: "image/jpeg" });
+  const res = await client.predict("/tryon", {
+    dict: { background: personBlob, layers: [], composite: null },
+    garm_img: new Blob([new Uint8Array(garmentBuf)], { type: "image/jpeg" }),
+    garment_des: garmentDesc || "clothing item",
+    is_checked: true,
+    is_checked_crop: false,
+    denoise_steps: 25,
+    seed: 42,
+  });
+  const data = res.data as Array<{ url?: string } | undefined>;
+  const url = data[0]?.url;
+  if (!url) throw new Error("IDM-VTON returned no image URL");
+  const imgRes = await fetch(url);
+  if (!imgRes.ok) throw new Error(`Failed to fetch IDM-VTON output (${imgRes.status})`);
+  return Buffer.from(await imgRes.arrayBuffer());
+}
+
+/**
  * Zero-API-Key Free Provider:
  * - Tagging & embeddings fall back to deterministic MockProvider (or Gemini Free Tier if key set).
- * - Photorealistic Virtual Try-On runs LIVE on HuggingFace `levihsu/OOTDiffusion` (free ZeroGPU!)
- *   dressing either the user's opt-in photo OR a Studio Model in their EXACT selected clothes.
+ * - Photorealistic Virtual Try-On runs LIVE on HuggingFace `levihsu/OOTDiffusion` (with automatic
+ *   `yisol/IDM-VTON` fallback — both $0 / no API key!) dressing the chosen model or user photo.
  */
 export class FreeVtoProvider implements AiProvider {
   readonly name = "free-vto";
@@ -88,38 +117,48 @@ export class FreeVtoProvider implements AiProvider {
     const bottom = garments.find((g) => g.slot === "bottom");
 
     let personBuf = loadBaseModelBuffer(req.modelId, req.modelImageBase64);
-    const client = await Client.connect("levihsu/OOTDiffusion");
     let ranAny = false;
 
-    if (dress) {
-      const gBuf = loadGarmentBuffer(dress);
-      if (gBuf) {
-        personBuf = await runOotdPass(client, personBuf, gBuf, "Dress");
-        ranAny = true;
-      }
-    } else {
-      // Prefer outerwear/jacket on upper-body if enabled, otherwise the top.
-      const upper = layer ?? top;
-      if (upper) {
-        const uBuf = loadGarmentBuffer(upper);
-        if (uBuf) {
-          personBuf = await runOotdPass(client, personBuf, uBuf, "Upper-body");
+    console.log(`[free-vto] tryOn start model=${req.modelId} items=${req.itemIds.join(",")}`);
+    try {
+      const client = await Client.connect("levihsu/OOTDiffusion");
+      if (dress) {
+        const gBuf = loadGarmentBuffer(dress);
+        if (gBuf) {
+          personBuf = await runOotdPass(client, personBuf, gBuf, "Dress");
           ranAny = true;
         }
-      }
-      if (bottom) {
-        const bBuf = loadGarmentBuffer(bottom);
-        if (bBuf) {
-          personBuf = await runOotdPass(client, personBuf, bBuf, "Lower-body");
-          ranAny = true;
+      } else {
+        const upper = layer ?? top;
+        if (upper) {
+          const uBuf = loadGarmentBuffer(upper);
+          if (uBuf) {
+            personBuf = await runOotdPass(client, personBuf, uBuf, "Upper-body");
+            ranAny = true;
+          }
+        }
+        if (bottom) {
+          const bBuf = loadGarmentBuffer(bottom);
+          if (bBuf) {
+            personBuf = await runOotdPass(client, personBuf, bBuf, "Lower-body");
+            ranAny = true;
+          }
         }
       }
+    } catch (ootdErr) {
+      console.warn("[free-vto] OOTDiffusion failed, trying IDM-VTON fallback:", ootdErr);
+      const primary = dress ?? layer ?? top ?? bottom;
+      const gBuf = primary ? loadGarmentBuffer(primary) : null;
+      if (!gBuf || !primary) throw ootdErr;
+      personBuf = await runIdmVtonFallback(personBuf, gBuf, primary.name);
+      ranAny = true;
     }
 
     if (!ranAny) {
       return this.fallback.tryOn(req);
     }
 
+    console.log(`[free-vto] tryOn success (${personBuf.byteLength} bytes)`);
     return {
       imageUri: `data:image/webp;base64,${personBuf.toString("base64")}`,
       usage: { inputTokens: 0, outputTokens: 0 },

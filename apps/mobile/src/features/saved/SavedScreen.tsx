@@ -6,10 +6,12 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ItemVisual } from "../closet/ItemCard";
 import { useCloset } from "../closet/useCloset";
+import { useUserPrefs } from "../profile/useUserPrefs";
 import { deleteSavedOutfit, markOutfitWorn, useSavedOutfits } from "./useSavedOutfits";
 
 export function SavedScreen() {
-  const closet = useCloset();
+  const { stylePreference } = useUserPrefs();
+  const closet = useCloset(stylePreference);
   const { savedOutfits } = useSavedOutfits(closet);
   const byId = new Map(closet.map((i) => [i.id, i]));
 

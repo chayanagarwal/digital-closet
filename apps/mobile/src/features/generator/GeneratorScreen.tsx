@@ -3,11 +3,13 @@ import type { Occasion, TimeOfDay } from "@wardrobe/schemas";
 import { Button, Card, colors, fontSizes, fonts, Pill, radius, spacing } from "@wardrobe/ui";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { swatch } from "../closet/seed";
 import { useCloset } from "../closet/useCloset";
+import { StylePreferenceModal } from "../profile/StylePreferenceModal";
+import { useUserPrefs } from "../profile/useUserPrefs";
 import { saveOutfitLook, useSavedOutfits } from "../saved/useSavedOutfits";
 import { useWeather } from "../weather/useWeather";
 import { LookPreviewModal } from "./LookPreviewModal";
@@ -47,11 +49,28 @@ const SLOT_LABELS: Record<SlotKey, string> = {
 };
 
 export function GeneratorScreen() {
-  const closet = useCloset();
+  const { stylePreference, isLoaded } = useUserPrefs();
+  const closet = useCloset(stylePreference);
   const { weather, refreshWeather, cyclePreset } = useWeather();
   const { taste } = useSavedOutfits(closet);
   const g = useGenerator(closet, weather, taste);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [prefModalOpen, setPrefModalOpen] = useState(false);
+
+  const hasDresses = closet.some((i) => i.category === "dress" || i.category === "traditional");
+  const visibleModes = MODES.filter((m) => m.key !== "one_piece" || hasDresses);
+
+  // If user switches to Menswear while in Dress mode, cleanly fall back to Separates.
+  useEffect(() => {
+    if (g.mode === "one_piece" && !hasDresses) g.setMode("separates");
+  }, [g.mode, hasDresses, g.setMode]);
+
+  const prefLabel =
+    stylePreference === "menswear"
+      ? "Menswear"
+      : stylePreference === "womenswear"
+        ? "Womenswear"
+        : "All Styles";
 
   const hasCloset = closet.length >= 3;
   const palette = [...new Set(g.activeItems.flatMap((x) => x.item?.colors ?? []))].slice(0, 5);
@@ -76,7 +95,28 @@ export function GeneratorScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.headerRow}>
           <View>
-            <Text style={styles.brand}>The Closet Edit</Text>
+            <View style={styles.titleRow}>
+              <Text style={styles.brand}>The Closet Edit</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Change wardrobe style preference"
+                onPress={() => setPrefModalOpen(true)}
+                style={styles.prefBadge}
+              >
+                <Ionicons
+                  name={
+                    stylePreference === "menswear"
+                      ? "man-outline"
+                      : stylePreference === "womenswear"
+                        ? "woman-outline"
+                        : "people-outline"
+                  }
+                  size={13}
+                  color={colors.accent}
+                />
+                <Text style={styles.prefText}>{prefLabel}</Text>
+              </Pressable>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Weather context, tap to change or long press to refresh GPS"
@@ -143,7 +183,7 @@ export function GeneratorScreen() {
                 </Pressable>
               ))}
               <View style={styles.chipDivider} />
-              {MODES.map((m) => (
+              {visibleModes.map((m) => (
                 <Pressable
                   key={m.key}
                   accessibilityRole="button"
@@ -260,7 +300,15 @@ export function GeneratorScreen() {
         onClose={() => setPreviewOpen(false)}
         items={g.activeItems}
         outfitScore={g.outfitScore}
+        stylePreference={stylePreference}
         contextLabel={`${g.occasion} · ${g.timeOfDay}${weather.tempC !== null ? ` · ${weather.tempC}°C ${weather.condition}` : ""}`}
+      />
+
+      <StylePreferenceModal
+        visible={prefModalOpen || (isLoaded && stylePreference === null)}
+        current={stylePreference}
+        allowClose={stylePreference !== null}
+        onClose={() => setPrefModalOpen(false)}
       />
     </SafeAreaView>
   );
@@ -270,7 +318,18 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: 180 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   brand: { fontFamily: fonts.display, fontSize: fontSizes.xl, color: colors.ink },
+  prefBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  prefText: { fontFamily: fonts.uiSemiBold, fontSize: 11, color: colors.accent },
   weatherPill: {
     flexDirection: "row",
     alignItems: "center",
