@@ -1,12 +1,14 @@
 import type { ItemTags } from "@wardrobe/schemas";
 import Constants from "expo-constants";
+import * as Device from "expo-device";
 import { Platform } from "react-native";
 
 /**
  * Resolves the local Hono API URL automatically:
  * 1. EXPO_PUBLIC_API_URL if explicitly set
- * 2. The Metro LAN host IP from Expo Go (so a real phone like S26 Ultra on the same Wi-Fi connects automatically!)
- * 3. Android emulator loopback (10.0.2.2) or localhost
+ * 2. The Metro LAN host IP from Expo Go (Wi-Fi)
+ * 3. On a physical USB Android phone (adb reverse tcp:8787 tcp:8787) -> 127.0.0.1:8787
+ * 4. On Android emulator -> 10.0.2.2:8787
  */
 export function getApiBaseUrl(): string {
   const explicit = process.env.EXPO_PUBLIC_API_URL?.trim();
@@ -19,7 +21,8 @@ export function getApiBaseUrl(): string {
       return `http://${host}:8787`;
     }
   }
-  return Platform.OS === "android" ? "http://10.0.2.2:8787" : "http://localhost:8787";
+  if (Platform.OS === "android" && !Device.isDevice) return "http://10.0.2.2:8787";
+  return "http://127.0.0.1:8787";
 }
 
 export interface AnalyzeResponse {
