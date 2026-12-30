@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import type { OutfitScore } from "@wardrobe/schemas";
 import {
   Button,
   Card,
@@ -28,6 +29,8 @@ interface Props {
   visible: boolean;
   onClose: () => void;
   items: { slot: SlotKey; item?: ItemRow }[];
+  outfitScore?: OutfitScore;
+  contextLabel?: string;
 }
 
 type StudioModel = "studio:classic_f" | "studio:menswear" | "user:self";
@@ -49,14 +52,11 @@ async function readLocalBase64(uri: string | null | undefined): Promise<string |
 }
 
 /**
- * Photorealistic Try-On Studio & Flat-Lay Preview (docs/TRD.md §6, ADR D-06).
- * Strictly faithful: NEVER displays a model wearing the wrong clothes!
- * - In live Gemini mode (`GEMINI_API_KEY` set), sends exact pixels of every selected garment.
- * - In mock/offline mode, renders a pre-rendered studio photo ONLY on an exact outfit match;
- *   for any custom combo, shows an honest setup card + exact Flat-Lay board.
+ * Look Studio (100% Free On-Device Styled Board by default + Optional Free-Tier AI Try-On tab).
+ * Never nags for an API key during normal styling, and never shows a model wearing wrong clothes.
  */
-export function LookPreviewModal({ visible, onClose, items }: Props) {
-  const [tab, setTab] = useState<"tryon" | "flatlay">("tryon");
+export function LookPreviewModal({ visible, onClose, items, outfitScore, contextLabel }: Props) {
+  const [tab, setTab] = useState<"board" | "tryon">("board");
   const [modelId, setModelId] = useState<StudioModel>("studio:classic_f");
   const [selfPhotoUri, setSelfPhotoUri] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
@@ -69,6 +69,11 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
     if (f.exists) setSelfPhotoUri(f.uri);
   }, []);
 
+  const bySlot = useMemo(
+    () =>
+      Object.fromEntries(items.map((x) => [x.slot, x.item])) as Partial<Record<SlotKey, ItemRow>>,
+    [items],
+  );
   const itemIds = useMemo(
     () => items.map((x) => x.item?.id).filter((id): id is string => Boolean(id)),
     [items],
@@ -110,6 +115,7 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
     setLiveUri(null);
   };
 
+  // Only call /v1/try-on when the user explicitly opens the optional AI Try-On tab.
   useEffect(() => {
     if (!visible || tab !== "tryon") return;
     if (modelId === "user:self" && !selfPhotoUri) {
@@ -128,7 +134,6 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
     let cancelled = false;
     (async () => {
       setRendering(true);
-      setStatusNote("Calling /v1/try-on…");
       try {
         const modelImageBase64 =
           modelId === "user:self" ? await readLocalBase64(selfPhotoUri) : undefined;
@@ -152,25 +157,17 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
           setLiveUri(res.imageUri);
           setStatusNote(
             res.cacheHit
-              ? "Server cache hit (live Gemini) · 0 tokens"
-              : "Rendered live via Gemini Virtual Try-On",
+              ? "Server cache hit · 0 tokens"
+              : "Rendered live via Gemini Free-Tier Try-On",
           );
         } else {
           setLiveUri(null);
-          setStatusNote(
-            exactDemoSource
-              ? "Exact pre-rendered sample look (mock mode)"
-              : "Mock mode · Live Gemini key needed to render custom combinations",
-          );
+          setStatusNote(exactDemoSource ? "Exact pre-rendered sample look" : "");
         }
       } catch {
         if (cancelled) return;
         setLiveUri(null);
-        setStatusNote(
-          exactDemoSource
-            ? "Offline · Showing exact pre-rendered sample look"
-            : "API offline · Connect live Gemini API to render this custom look",
-        );
+        setStatusNote(exactDemoSource ? "Offline · Exact pre-rendered sample look" : "");
       } finally {
         if (!cancelled) setRendering(false);
       }
@@ -193,8 +190,10 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topRow}>
           <View>
-            <Text style={styles.heading}>Try-On Studio</Text>
-            <Text style={styles.subtitle}>FAITHFUL AI TRY-ON · NEVER SHOWS WRONG CLOTHES</Text>
+            <Text style={styles.heading}>Look Studio</Text>
+            <Text style={styles.subtitle}>
+              {(contextLabel ?? "STYLED FOR YOUR CONTEXT").toUpperCase()}
+            </Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -206,16 +205,77 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
         </View>
 
         <View style={styles.toggleRow}>
-          <Pill label="Try-On Model" active={tab === "tryon"} onPress={() => setTab("tryon")} />
           <Pill
-            label="Flat-Lay & Details"
-            active={tab === "flatlay"}
-            onPress={() => setTab("flatlay")}
+            label="Styled Board (Free)"
+            active={tab === "board"}
+            onPress={() => setTab("board")}
+          />
+          <Pill
+            label="AI Try-On (Optional)"
+            active={tab === "tryon"}
+            onPress={() => setTab("tryon")}
           />
         </View>
 
         <ScrollView contentContainerStyle={styles.scroll}>
-          {tab === "tryon" ? (
+          {tab === "board" ? (
+            <Card style={styles.boardCard}>
+              {outfitScore && (
+                <View style={styles.boardScoreRow}>
+                  <Text style={styles.scorePill}>{outfitScore.score}% MATCH</Text>
+                  <Text style={styles.boardWhy} numberOfLines={2}>
+                    {outfitScore.reasons[0] ?? "Balanced combination"}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.editorialStage}>
+                {bySlot.dress ? (
+                  <View style={styles.editorialRow}>
+                    <ItemVisual item={bySlot.dress} size={196} />
+                    <View style={styles.editorialCol}>
+                      {bySlot.layer ? <ItemVisual item={bySlot.layer} size={108} /> : null}
+                      {bySlot.shoes ? <ItemVisual item={bySlot.shoes} size={104} /> : null}
+                      {bySlot.bag ? <ItemVisual item={bySlot.bag} size={86} /> : null}
+                      {bySlot.accessory ? <ItemVisual item={bySlot.accessory} size={76} /> : null}
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View style={styles.editorialRow}>
+                      {bySlot.top ? <ItemVisual item={bySlot.top} size={146} /> : null}
+                      {bySlot.layer ? <ItemVisual item={bySlot.layer} size={146} /> : null}
+                    </View>
+                    <View style={styles.editorialRow}>
+                      {bySlot.bottom ? <ItemVisual item={bySlot.bottom} size={156} /> : null}
+                      <View style={styles.editorialCol}>
+                        {bySlot.shoes ? <ItemVisual item={bySlot.shoes} size={110} /> : null}
+                        {bySlot.bag ? <ItemVisual item={bySlot.bag} size={88} /> : null}
+                        {bySlot.accessory ? <ItemVisual item={bySlot.accessory} size={74} /> : null}
+                      </View>
+                    </View>
+                  </>
+                )}
+              </View>
+
+              {outfitScore && outfitScore.reasons.length > 0 && (
+                <View style={styles.reasonsList}>
+                  {outfitScore.reasons.map((r) => (
+                    <View key={r} style={styles.reasonItem}>
+                      <Ionicons name="checkmark-circle" size={15} color={colors.success} />
+                      <Text style={styles.reasonText}>{r}</Text>
+                    </View>
+                  ))}
+                  {outfitScore.warnings.map((w) => (
+                    <View key={w} style={styles.reasonItem}>
+                      <Ionicons name="information-circle" size={15} color={colors.warn} />
+                      <Text style={styles.reasonText}>{w}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </Card>
+          ) : (
             <>
               <ScrollView
                 horizontal
@@ -245,7 +305,7 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
                   <Text style={styles.optInTitle}>Try Clothes On Yourself (Opt-In)</Text>
                   <Text style={styles.optInBody}>
                     Add one full-body reference photo stored privately on your phone. Delete it
-                    anytime, or stay on Studio Model A/B with zero personal photos.
+                    anytime, or stay on Styled Board / Studio Model with zero personal photos.
                   </Text>
                   <Button
                     label="Take Full-Body Photo"
@@ -298,46 +358,22 @@ export function LookPreviewModal({ visible, onClose, items }: Props) {
                 </Card>
               ) : (
                 <Card style={styles.optInCard}>
-                  <Ionicons name="key-outline" size={32} color={colors.accent} />
-                  <Text style={styles.optInTitle}>Live Gemini Key Needed for Custom Try-On</Text>
+                  <Ionicons name="sparkles-outline" size={32} color={colors.accent} />
+                  <Text style={styles.optInTitle}>Enable Free-Tier AI Try-On</Text>
                   <Text style={styles.optInBody}>
-                    We won&apos;t show a fake photo wearing different clothes. Add your{" "}
-                    GEMINI_API_KEY in services/api/.env to render a photorealistic try-on of these
-                    exact pieces:
+                    Photorealistic try-on of arbitrary custom combos uses Google AI Studio&apos;s
+                    free tier (no credit card required at aistudio.google.com). Everything else —
+                    smart scoring, weather, occasion, and your Styled Board — works 100% free inside
+                    the app right now!
                   </Text>
-                  <View style={styles.miniRow}>
-                    {items.map(({ slot, item }) =>
-                      item ? <ItemVisual key={slot} item={item} size={68} /> : null,
-                    )}
-                  </View>
                   <Button
                     variant="secondary"
-                    label="View Exact Flat-Lay Instead"
-                    onPress={() => setTab("flatlay")}
+                    label="Back to Styled Board"
+                    onPress={() => setTab("board")}
                   />
-                  {modelId === "user:self" && selfPhotoUri && (
-                    <Pressable onPress={deleteSelfPhoto}>
-                      <Text style={[styles.linkText, { color: colors.error }]}>
-                        Delete My Saved Photo
-                      </Text>
-                    </Pressable>
-                  )}
                 </Card>
               )}
             </>
-          ) : (
-            <Card style={styles.flatlayCard}>
-              <View style={styles.flatlayGrid}>
-                {items.map(({ slot, item }) =>
-                  item ? (
-                    <View key={slot} style={styles.flatlayTile}>
-                      <ItemVisual item={item} size={132} />
-                      <Text style={styles.tileLabel}>{slot.toUpperCase()}</Text>
-                    </View>
-                  ) : null,
-                )}
-              </View>
-            </Card>
           )}
 
           <Card style={styles.detailsCard}>
@@ -379,13 +415,43 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
   },
   heading: { fontFamily: fonts.display, fontSize: fontSizes.xl, color: colors.ink },
-  subtitle: { fontFamily: fonts.ui, fontSize: 10, letterSpacing: 1.6, color: colors.inkMuted },
+  subtitle: { fontFamily: fonts.ui, fontSize: 10, letterSpacing: 1.5, color: colors.inkMuted },
   toggleRow: {
     flexDirection: "row",
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
+  scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  boardCard: { gap: spacing.md },
+  boardScoreRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  scorePill: {
+    fontFamily: fonts.uiSemiBold,
+    fontSize: 11,
+    color: colors.onAccent,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    overflow: "hidden",
+  },
+  boardWhy: { flex: 1, fontFamily: fonts.uiMedium, fontSize: 13, color: colors.ink },
+  editorialStage: { alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
+  editorialRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.md,
+  },
+  editorialCol: { alignItems: "center", gap: spacing.sm },
+  reasonsList: {
+    gap: 6,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  reasonItem: { flexDirection: "row", alignItems: "center", gap: 6 },
+  reasonText: { fontFamily: fonts.ui, fontSize: 12, color: colors.ink },
   modelRow: { gap: spacing.xs, paddingBottom: 2 },
   modelChip: {
     paddingHorizontal: spacing.md,
@@ -398,7 +464,6 @@ const styles = StyleSheet.create({
   modelChipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   modelChipText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.inkMuted },
   modelChipTextActive: { color: colors.accent },
-  scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   stageCard: { padding: spacing.sm, gap: spacing.sm },
   portraitWrap: {
     width: "100%",
@@ -440,16 +505,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
   },
-  miniRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.xs },
-  flatlayCard: { paddingVertical: spacing.lg },
-  flatlayGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: spacing.md,
-  },
-  flatlayTile: { alignItems: "center", gap: spacing.xs },
-  tileLabel: { fontFamily: fonts.ui, fontSize: 10, letterSpacing: 1.4, color: colors.inkMuted },
   detailsCard: { gap: spacing.sm },
   sectionTitle: {
     fontFamily: fonts.uiSemiBold,

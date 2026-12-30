@@ -1,20 +1,39 @@
 import { Ionicons } from "@expo/vector-icons";
+import type { Occasion, TimeOfDay } from "@wardrobe/schemas";
 import { Button, Card, colors, fontSizes, fonts, Pill, radius, spacing } from "@wardrobe/ui";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { swatch } from "../closet/seed";
 import { useCloset } from "../closet/useCloset";
+import { saveOutfitLook, useSavedOutfits } from "../saved/useSavedOutfits";
+import { useWeather } from "../weather/useWeather";
 import { LookPreviewModal } from "./LookPreviewModal";
 import { SlotCard } from "./SlotCard";
 import { type GeneratorMode, type SlotKey, useGenerator } from "./useGenerator";
 
 const MODES: { key: GeneratorMode; label: string }[] = [
   { key: "separates", label: "Separates" },
-  { key: "one_piece", label: "Dress / One-Piece" },
+  { key: "one_piece", label: "Dress" },
   { key: "layered", label: "Layered" },
+];
+
+const OCCASIONS: { key: Occasion; label: string }[] = [
+  { key: "casual", label: "Casual" },
+  { key: "work", label: "Work" },
+  { key: "date", label: "Date" },
+  { key: "event", label: "Event" },
+  { key: "festive", label: "Festive" },
+  { key: "sport", label: "Sport" },
+];
+
+const TIMES: { key: TimeOfDay; label: string }[] = [
+  { key: "morning", label: "Morning" },
+  { key: "afternoon", label: "Afternoon" },
+  { key: "evening", label: "Evening" },
+  { key: "night", label: "Night" },
 ];
 
 const SLOT_LABELS: Record<SlotKey, string> = {
@@ -29,11 +48,28 @@ const SLOT_LABELS: Record<SlotKey, string> = {
 
 export function GeneratorScreen() {
   const closet = useCloset();
-  const g = useGenerator(closet);
+  const { weather, refreshWeather, cyclePreset } = useWeather();
+  const { taste } = useSavedOutfits(closet);
+  const g = useGenerator(closet, weather, taste);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const hasCloset = closet.length >= 3;
   const palette = [...new Set(g.activeItems.flatMap((x) => x.item?.colors ?? []))].slice(0, 5);
+
+  const onSaveLook = async () => {
+    const itemIds = g.activeItems.map((x) => x.item?.id).filter((id): id is string => Boolean(id));
+    if (!itemIds.length) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    await saveOutfitLook({
+      itemIds,
+      occasion: g.occasion,
+      timeOfDay: g.timeOfDay,
+      tempC: weather.tempC,
+      score: g.outfitScore.score,
+      reasons: g.outfitScore.reasons,
+    });
+    g.markSaved();
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -41,7 +77,24 @@ export function GeneratorScreen() {
         <View style={styles.headerRow}>
           <View>
             <Text style={styles.brand}>The Closet Edit</Text>
-            <Text style={styles.season}>FALL · MAKE IT YOURS</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Weather context, tap to change or long press to refresh GPS"
+              onPress={cyclePreset}
+              onLongPress={() => void refreshWeather()}
+              style={styles.weatherPill}
+            >
+              <Ionicons
+                name={weather.rain ? "rainy-outline" : "partly-sunny-outline"}
+                size={14}
+                color={colors.accent}
+              />
+              <Text style={styles.weatherText}>
+                {weather.city ? `${weather.city} · ` : ""}
+                {weather.tempC !== null ? `${weather.tempC}°C ` : ""}
+                {weather.condition}
+              </Text>
+            </Pressable>
           </View>
           {hasCloset && (
             <View style={styles.paletteRow} accessibilityLabel="Outfit colour palette">
@@ -53,20 +106,69 @@ export function GeneratorScreen() {
         </View>
 
         {hasCloset && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.modeRow}
-          >
-            {MODES.map((m) => (
-              <Pill
-                key={m.key}
-                label={m.label}
-                active={g.mode === m.key}
-                onPress={() => g.setMode(m.key)}
-              />
-            ))}
-          </ScrollView>
+          <View style={styles.contextBlock}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipRow}
+            >
+              {OCCASIONS.map((o) => (
+                <Pill
+                  key={o.key}
+                  label={o.label}
+                  active={g.occasion === o.key}
+                  onPress={() => g.setOccasion(o.key)}
+                />
+              ))}
+            </ScrollView>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipRow}
+            >
+              {TIMES.map((t) => (
+                <Pressable
+                  key={t.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: g.timeOfDay === t.key }}
+                  onPress={() => g.setTimeOfDay(t.key)}
+                  style={[styles.subChip, g.timeOfDay === t.key && styles.subChipActive]}
+                >
+                  <Text
+                    style={[styles.subChipText, g.timeOfDay === t.key && styles.subChipTextActive]}
+                  >
+                    {t.label}
+                  </Text>
+                </Pressable>
+              ))}
+              <View style={styles.chipDivider} />
+              {MODES.map((m) => (
+                <Pressable
+                  key={m.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: g.mode === m.key }}
+                  onPress={() => g.setMode(m.key)}
+                  style={[styles.subChip, g.mode === m.key && styles.subChipActive]}
+                >
+                  <Text style={[styles.subChipText, g.mode === m.key && styles.subChipTextActive]}>
+                    {m.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <Card style={styles.scoreCard}>
+              <View style={styles.scoreHeader}>
+                <Text style={styles.scoreBadge}>{g.outfitScore.score}% MATCH</Text>
+                <Text style={styles.scoreWhy} numberOfLines={2}>
+                  {g.outfitScore.reasons.join(" · ") ||
+                    g.outfitScore.warnings[0] ||
+                    "Smart match for your current context"}
+                </Text>
+              </View>
+            </Card>
+          </View>
         )}
 
         {!hasCloset ? (
@@ -119,8 +221,8 @@ export function GeneratorScreen() {
       {hasCloset && (
         <View style={styles.actions}>
           <Button
-            label="Generate outfit"
-            icon={<Ionicons name="shuffle" size={20} color={colors.onAccent} />}
+            label="Next Best Look"
+            icon={<Ionicons name="sparkles" size={18} color={colors.onAccent} />}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               g.generate();
@@ -138,17 +240,14 @@ export function GeneratorScreen() {
                     color={colors.accent}
                   />
                 }
-                onPress={() => {
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  g.toggleSaved();
-                }}
+                onPress={() => void onSaveLook()}
               />
             </View>
             <View style={{ flex: 1 }}>
               <Button
                 variant="secondary"
-                label="Try On"
-                icon={<Ionicons name="sparkles-outline" size={18} color={colors.accent} />}
+                label="Look Studio"
+                icon={<Ionicons name="layers-outline" size={18} color={colors.accent} />}
                 onPress={() => setPreviewOpen(true)}
               />
             </View>
@@ -160,6 +259,8 @@ export function GeneratorScreen() {
         visible={previewOpen}
         onClose={() => setPreviewOpen(false)}
         items={g.activeItems}
+        outfitScore={g.outfitScore}
+        contextLabel={`${g.occasion} · ${g.timeOfDay}${weather.tempC !== null ? ` · ${weather.tempC}°C ${weather.condition}` : ""}`}
       />
     </SafeAreaView>
   );
@@ -167,11 +268,22 @@ export function GeneratorScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: 175 },
-  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
+  scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: 180 },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
   brand: { fontFamily: fonts.display, fontSize: fontSizes.xl, color: colors.ink },
-  season: { fontFamily: fonts.ui, fontSize: 11, letterSpacing: 2, color: colors.inkMuted },
-  paletteRow: { flexDirection: "row", gap: 6, paddingBottom: 4 },
+  weatherPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: 4,
+    backgroundColor: colors.cardSolid,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    alignSelf: "flex-start",
+  },
+  weatherText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink },
+  paletteRow: { flexDirection: "row", gap: 6, paddingTop: 10 },
   dot: {
     width: 14,
     height: 14,
@@ -179,7 +291,33 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
   },
-  modeRow: { gap: spacing.sm, paddingVertical: 2 },
+  contextBlock: { gap: spacing.xs },
+  chipRow: { gap: spacing.xs, paddingVertical: 2, alignItems: "center" },
+  subChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.cardSolid,
+  },
+  subChipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  subChipText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.inkMuted },
+  subChipTextActive: { color: colors.accent },
+  chipDivider: { width: 1, height: 18, backgroundColor: colors.line, marginHorizontal: 4 },
+  scoreCard: { paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
+  scoreHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  scoreBadge: {
+    fontFamily: fonts.uiSemiBold,
+    fontSize: 11,
+    color: colors.onAccent,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    overflow: "hidden",
+  },
+  scoreWhy: { flex: 1, fontFamily: fonts.ui, fontSize: 12, color: colors.ink },
   empty: { fontFamily: fonts.ui, fontSize: fontSizes.md, color: colors.ink, textAlign: "center" },
   togglesCard: { gap: spacing.sm },
   toggleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

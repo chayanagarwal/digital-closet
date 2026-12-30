@@ -34,5 +34,19 @@ export const items = sqliteTable(
   (t) => [index("items_category_idx").on(t.category)],
 );
 
+/** Locally saved looks + implicit taste memory (zero-token on-device learning). */
+export const savedOutfits = sqliteTable("saved_outfits", {
+  id: text("id").primaryKey(),
+  itemIds: text("item_ids", { mode: "json" }).$type<string[]>().notNull(),
+  occasion: text("occasion").notNull().default("casual"),
+  timeOfDay: text("time_of_day").notNull().default("afternoon"),
+  tempC: integer("temp_c"),
+  score: integer("score").notNull().default(80),
+  reasons: text("reasons", { mode: "json" }).$type<string[]>().notNull(),
+  wornCount: integer("worn_count").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+});
+
 export type ItemRow = typeof items.$inferSelect;
 export type NewItemRow = typeof items.$inferInsert;
+export type SavedOutfitRow = typeof savedOutfits.$inferSelect;

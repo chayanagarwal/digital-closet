@@ -1,10 +1,3 @@
-import { ComingSoon } from "../../features/settings/ComingSoon";
+import { SavedScreen } from "../../features/saved/SavedScreen";
 
-export default function Saved() {
-  return (
-    <ComingSoon
-      title="Saved Looks"
-      note="Your saved outfits and weekly planner arrive in Phase 2."
-    />
-  );
-}
+export default SavedScreen;

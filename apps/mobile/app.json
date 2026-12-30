@@ -38,6 +38,12 @@
         }
       ],
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Closet Edit checks your local weather to recommend outfits suited to the temperature and rain."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#F6EFEC",

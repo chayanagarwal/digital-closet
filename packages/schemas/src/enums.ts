@@ -171,3 +171,7 @@ export const ARCHETYPE_SLOTS: Record<
 
 export const Occasion = z.enum(["casual", "work", "date", "event", "festive", "sport"]);
 export type Occasion = z.infer<typeof Occasion>;
+
+export const TIME_OF_DAY = ["morning", "afternoon", "evening", "night"] as const;
+export const TimeOfDay = z.enum(TIME_OF_DAY);
+export type TimeOfDay = z.infer<typeof TimeOfDay>;

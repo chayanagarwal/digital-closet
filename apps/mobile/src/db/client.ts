@@ -4,7 +4,6 @@ import * as schema from "./schema";
 
 const sqlite = openDatabaseSync("wardrobe.db", { enableChangeListener: true });
 
-// Phase 0 migrations: plain idempotent SQL. Switch to drizzle-kit migrations when the schema grows (P1-08).
 sqlite.execSync(`
   CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY NOT NULL,
@@ -29,9 +28,20 @@ sqlite.execSync(`
     deleted_at TEXT
   );
   CREATE INDEX IF NOT EXISTS items_category_idx ON items (category);
+
+  CREATE TABLE IF NOT EXISTS saved_outfits (
+    id TEXT PRIMARY KEY NOT NULL,
+    item_ids TEXT NOT NULL,
+    occasion TEXT NOT NULL DEFAULT 'casual',
+    time_of_day TEXT NOT NULL DEFAULT 'afternoon',
+    temp_c INTEGER,
+    score INTEGER NOT NULL DEFAULT 80,
+    reasons TEXT NOT NULL,
+    worn_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
 `);
 
-// Add optional metadata column cleanly for existing dev DBs created earlier in Phase 0.
 const cols = sqlite.getAllSync<{ name: string }>("PRAGMA table_info(items)");
 if (!cols.some((c) => c.name === "metadata")) {
   sqlite.execSync("ALTER TABLE items ADD COLUMN metadata TEXT");
