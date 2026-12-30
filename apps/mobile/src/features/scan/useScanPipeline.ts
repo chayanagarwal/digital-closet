@@ -80,39 +80,47 @@ export function useScanPipeline() {
           updatedAt: now,
         });
 
-        // 5. Call Hono API for structured Gemini tagging (or graceful offline fallback).
+        // 5. Call Hono API for live Gemini tagging. Never overwrite a real photo with fake mock tags!
         try {
           const res = await analyzeGarmentPhoto(resized.base64, hash);
-          await db
-            .update(items)
-            .set({
-              status: res.status,
-              category: res.tags.category,
-              subcategory: res.tags.subcategory,
-              colors: res.tags.colors,
-              pattern: res.tags.pattern,
-              material: res.tags.material,
-              warmth: res.tags.warmth,
-              formality: res.tags.formality,
-              seasons: res.tags.seasons,
-              name: res.tags.name,
-              confidence: res.tags.confidence,
-              updatedAt: new Date().toISOString(),
-            })
-            .where(eq(items.id, id));
-
-          pushJob({
-            id,
-            state: "done",
-            label: `${res.tags.name} (${res.provider})`,
-          });
+          if (res.provider === "gemini") {
+            await db
+              .update(items)
+              .set({
+                status: res.status,
+                category: res.tags.category,
+                subcategory: res.tags.subcategory,
+                colors: res.tags.colors,
+                pattern: res.tags.pattern,
+                material: res.tags.material,
+                warmth: res.tags.warmth,
+                formality: res.tags.formality,
+                seasons: res.tags.seasons,
+                name: res.tags.name,
+                confidence: res.tags.confidence,
+                updatedAt: new Date().toISOString(),
+              })
+              .where(eq(items.id, id));
+            pushJob({ id, state: "done", label: `${res.tags.name} (Gemini)` });
+          } else {
+            // Free/offline mode without Gemini key: keep the real photo clean for 2-tap quick tag.
+            await db
+              .update(items)
+              .set({
+                status: "needs_review",
+                name: "My scanned item (tap to tag)",
+                confidence: 0.5,
+                updatedAt: new Date().toISOString(),
+              })
+              .where(eq(items.id, id));
+            pushJob({ id, state: "done", label: "Photo saved · tap to set category & colour" });
+          }
         } catch {
-          // Offline or API not running yet: keep photo in closet marked for quick manual edit.
           await db
             .update(items)
             .set({
               status: "needs_review",
-              name: "New scanned item (tap to edit)",
+              name: "My scanned item (tap to tag)",
               confidence: 0.4,
               updatedAt: new Date().toISOString(),
             })
@@ -120,7 +128,7 @@ export function useScanPipeline() {
           pushJob({
             id,
             state: "offline_saved",
-            label: "Saved offline · tap item in Wardrobe to tag",
+            label: "Saved offline · tap in Wardrobe to tag",
           });
         }
 

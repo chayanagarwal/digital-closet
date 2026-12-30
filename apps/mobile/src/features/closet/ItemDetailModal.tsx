@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { COLOR_NAMES, PALETTE } from "@wardrobe/schemas";
 import { Button, Card, colors, fontSizes, fonts, Pill, radius, spacing } from "@wardrobe/ui";
 import { eq } from "drizzle-orm";
 import { useEffect, useState } from "react";
@@ -26,12 +27,13 @@ interface Props {
 }
 
 /**
- * Editable Item Detail + Progressive Tier-1 Metadata Drawer (docs/specs/closet.md).
+ * Editable Item Detail + 2-tap Quick Tagger + Progressive Tier-1 Metadata Drawer.
  * Any edit sets `userEdited = true` so background AI jobs never overwrite user changes.
  */
 export function ItemDetailModal({ item, onClose }: Props) {
   const [name, setName] = useState("");
   const [category, setCategory] = useState("top");
+  const [primaryColor, setPrimaryColor] = useState("black");
   const [warmth, setWarmth] = useState(2);
   const [formality, setFormality] = useState(2);
   const [sizeLabel, setSizeLabel] = useState("");
@@ -40,8 +42,9 @@ export function ItemDetailModal({ item, onClose }: Props) {
 
   useEffect(() => {
     if (!item) return;
-    setName(item.name);
+    setName(item.name.startsWith("My scanned item") ? "" : item.name);
     setCategory(item.category);
+    setPrimaryColor(item.colors[0] ?? "black");
     setWarmth(item.warmth);
     setFormality(item.formality);
     setSizeLabel(item.metadata?.sizeLabel ?? "");
@@ -61,11 +64,13 @@ export function ItemDetailModal({ item, onClose }: Props) {
           }
         : null;
 
+    const autoName = `${primaryColor.replace("_", " ")} ${category}`;
     await db
       .update(items)
       .set({
-        name: name.trim() || item.name,
+        name: name.trim() || autoName.charAt(0).toUpperCase() + autoName.slice(1),
         category,
+        colors: [primaryColor, ...item.colors.filter((c) => c !== primaryColor).slice(0, 2)],
         warmth,
         formality,
         metadata,
@@ -99,7 +104,9 @@ export function ItemDetailModal({ item, onClose }: Props) {
           <Card style={styles.heroCard}>
             <ItemVisual item={item} size={180} />
             {item.status === "needs_review" && (
-              <Text style={styles.reviewBadge}>Needs quick review · tap Save to confirm</Text>
+              <Text style={styles.reviewBadge}>
+                Pick category & colour below (or leave name blank to auto-name)
+              </Text>
             )}
           </Card>
 
@@ -108,7 +115,7 @@ export function ItemDetailModal({ item, onClose }: Props) {
             <TextInput
               value={name}
               onChangeText={setName}
-              placeholder="e.g. Navy linen shirt"
+              placeholder="Optional — e.g. Navy linen shirt"
               placeholderTextColor={colors.inkMuted}
               style={styles.input}
             />
@@ -118,6 +125,27 @@ export function ItemDetailModal({ item, onClose }: Props) {
               {EDIT_CATEGORIES.map((c) => (
                 <Pill key={c} label={c} active={category === c} onPress={() => setCategory(c)} />
               ))}
+            </View>
+
+            <Text style={styles.label}>PRIMARY COLOUR</Text>
+            <View style={styles.colorGrid}>
+              {COLOR_NAMES.map((c) => {
+                const selected = primaryColor === c;
+                return (
+                  <Pressable
+                    key={c}
+                    accessibilityRole="button"
+                    accessibilityLabel={c.replace("_", " ")}
+                    accessibilityState={{ selected }}
+                    onPress={() => setPrimaryColor(c)}
+                    style={[
+                      styles.colorDot,
+                      { backgroundColor: PALETTE[c] },
+                      selected && styles.colorDotSelected,
+                    ]}
+                  />
+                );
+              })}
             </View>
 
             <Text style={styles.label}>WARMTH (1 LIGHT · 5 HEAVY)</Text>
@@ -167,8 +195,8 @@ export function ItemDetailModal({ item, onClose }: Props) {
             />
           </Card>
 
-          <Button label="Save Changes" onPress={onSave} />
-          <Button variant="ghost" label="Delete Item" onPress={onDelete} />
+          <Button label="Save Changes" onPress={() => void onSave()} />
+          <Button variant="ghost" label="Delete Item" onPress={() => void onDelete()} />
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -191,6 +219,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.uiMedium,
     fontSize: 12,
     color: colors.warn,
+    textAlign: "center",
   },
   section: { gap: spacing.sm },
   label: {
@@ -212,5 +241,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  colorGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 4 },
+  colorDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  colorDotSelected: { borderWidth: 3, borderColor: colors.accent, transform: [{ scale: 1.12 }] },
   metaRow: { flexDirection: "row", gap: spacing.sm },
 });

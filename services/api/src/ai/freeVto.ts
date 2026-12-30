@@ -8,6 +8,11 @@ const ASSETS_ROOT = resolve(process.cwd(), "../../apps/mobile/assets");
 const SAMPLE_CLOTHES_DIR = resolve(ASSETS_ROOT, "sample-clothes");
 const TRYON_DIR = resolve(ASSETS_ROOT, "tryon-previews");
 
+function getHfToken(): `hf_${string}` | undefined {
+  const t = process.env.HF_TOKEN?.trim();
+  return t?.startsWith("hf_") ? (t as `hf_${string}`) : undefined;
+}
+
 function loadBaseModelBuffer(modelId: string, modelImageBase64?: string): Buffer {
   if (modelImageBase64) return Buffer.from(modelImageBase64, "base64");
   const candidate =
@@ -34,10 +39,6 @@ interface GradioImageOutput {
   image?: { url?: string };
 }
 
-/**
- * Calls free public HuggingFace Space `levihsu/OOTDiffusion` (NVIDIA ZeroGPU, $0, zero API key)
- * for a single garment pass (`Upper-body`, `Lower-body`, or `Dress`).
- */
 async function runOotdPass(
   client: Client,
   personBuf: Buffer,
@@ -64,15 +65,13 @@ async function runOotdPass(
   return Buffer.from(await imgRes.arrayBuffer());
 }
 
-/**
- * Fallback to `yisol/IDM-VTON` (also free HuggingFace ZeroGPU) if OOTDiffusion is busy.
- */
 async function runIdmVtonFallback(
   personBuf: Buffer,
   garmentBuf: Buffer,
   garmentDesc: string,
+  hfToken?: `hf_${string}`,
 ): Promise<Buffer> {
-  const client = await Client.connect("yisol/IDM-VTON");
+  const client = await Client.connect("yisol/IDM-VTON", hfToken ? { token: hfToken } : undefined);
   const personBlob = new Blob([new Uint8Array(personBuf)], { type: "image/jpeg" });
   const res = await client.predict("/tryon", {
     dict: { background: personBlob, layers: [], composite: null },
@@ -93,9 +92,9 @@ async function runIdmVtonFallback(
 
 /**
  * Zero-API-Key Free Provider:
- * - Tagging & embeddings fall back to deterministic MockProvider (or Gemini Free Tier if key set).
- * - Photorealistic Virtual Try-On runs LIVE on HuggingFace `levihsu/OOTDiffusion` (with automatic
- *   `yisol/IDM-VTON` fallback — both $0 / no API key!) dressing the chosen model or user photo.
+ * - Supports optional free HF_TOKEN (5x more ZeroGPU quota at huggingface.co/settings/tokens).
+ * - Uses single fast pass without HF_TOKEN (conserves free anonymous GPU seconds) and full
+ *   upper + lower 2-pass when HF_TOKEN is present.
  */
 export class FreeVtoProvider implements AiProvider {
   readonly name = "free-vto";
@@ -116,12 +115,18 @@ export class FreeVtoProvider implements AiProvider {
     const top = garments.find((g) => g.slot === "top");
     const bottom = garments.find((g) => g.slot === "bottom");
 
+    const hfToken = getHfToken();
     let personBuf = loadBaseModelBuffer(req.modelId, req.modelImageBase64);
     let ranAny = false;
 
-    console.log(`[free-vto] tryOn start model=${req.modelId} items=${req.itemIds.join(",")}`);
+    console.log(
+      `[free-vto] tryOn start model=${req.modelId} items=${req.itemIds.join(",")} hfToken=${Boolean(hfToken)}`,
+    );
     try {
-      const client = await Client.connect("levihsu/OOTDiffusion");
+      const client = await Client.connect(
+        "levihsu/OOTDiffusion",
+        hfToken ? { token: hfToken } : undefined,
+      );
       if (dress) {
         const gBuf = loadGarmentBuffer(dress);
         if (gBuf) {
@@ -137,7 +142,8 @@ export class FreeVtoProvider implements AiProvider {
             ranAny = true;
           }
         }
-        if (bottom) {
+        // Only spend a second GPU pass for bottoms when authenticated with HF_TOKEN (avoids exhausting anon quota).
+        if (bottom && (hfToken || !ranAny)) {
           const bBuf = loadGarmentBuffer(bottom);
           if (bBuf) {
             personBuf = await runOotdPass(client, personBuf, bBuf, "Lower-body");
@@ -146,11 +152,17 @@ export class FreeVtoProvider implements AiProvider {
         }
       }
     } catch (ootdErr) {
+      const errStr = String(ootdErr);
+      if (errStr.toLowerCase().includes("quota")) {
+        throw new Error(
+          "Daily anonymous free GPU quota reached. Add a free HF_TOKEN or free GEMINI_API_KEY in services/api/.env for higher free quota.",
+        );
+      }
       console.warn("[free-vto] OOTDiffusion failed, trying IDM-VTON fallback:", ootdErr);
       const primary = dress ?? layer ?? top ?? bottom;
       const gBuf = primary ? loadGarmentBuffer(primary) : null;
       if (!gBuf || !primary) throw ootdErr;
-      personBuf = await runIdmVtonFallback(personBuf, gBuf, primary.name);
+      personBuf = await runIdmVtonFallback(personBuf, gBuf, primary.name, hfToken);
       ranAny = true;
     }
 
