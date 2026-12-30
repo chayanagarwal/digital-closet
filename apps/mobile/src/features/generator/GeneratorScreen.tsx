@@ -6,7 +6,6 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { swatch } from "../closet/seed";
 import { useCloset } from "../closet/useCloset";
 import { StylePreferenceModal } from "../profile/StylePreferenceModal";
 import { useUserPrefs } from "../profile/useUserPrefs";
@@ -75,7 +74,6 @@ export function GeneratorScreen() {
         : "All Styles";
 
   const hasCloset = closet.length >= 3;
-  const palette = [...new Set(g.activeItems.flatMap((x) => x.item?.colors ?? []))].slice(0, 5);
 
   const onSaveLook = async () => {
     const itemIds = g.activeItems.map((x) => x.item?.id).filter((id): id is string => Boolean(id));
@@ -119,42 +117,32 @@ export function GeneratorScreen() {
             </Pressable>
           </View>
 
-          <View style={styles.metaRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Weather and location settings"
-              onPress={() => setWeatherSheetOpen(true)}
-              style={styles.weatherPill}
-            >
-              <Ionicons
-                name={
-                  weather.source === "unavailable"
-                    ? "location-outline"
-                    : weather.rain
-                      ? "rainy-outline"
-                      : "partly-sunny-outline"
-                }
-                size={14}
-                color={colors.accent}
-              />
-              <Text style={styles.weatherText} numberOfLines={1}>
-                {weather.source === "loading"
-                  ? "Updating local weather…"
-                  : weather.tempC !== null
-                    ? `${weather.city ? `${weather.city} · ` : ""}${weather.tempC}°C ${weather.condition}`
-                    : "Set location for weather"}
-              </Text>
-              <Ionicons name="chevron-down" size={13} color={colors.inkMuted} />
-            </Pressable>
-
-            {hasCloset && (
-              <View style={styles.paletteRow} accessibilityLabel="Outfit colour palette">
-                {palette.map((c) => (
-                  <View key={c} style={[styles.dot, { backgroundColor: swatch([c]) }]} />
-                ))}
-              </View>
-            )}
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Weather and location settings"
+            onPress={() => setWeatherSheetOpen(true)}
+            style={styles.weatherPill}
+          >
+            <Ionicons
+              name={
+                weather.source === "unavailable"
+                  ? "location-outline"
+                  : weather.rain
+                    ? "rainy-outline"
+                    : "partly-sunny-outline"
+              }
+              size={14}
+              color={colors.accent}
+            />
+            <Text style={styles.weatherText} numberOfLines={1}>
+              {weather.source === "loading"
+                ? "Updating local weather…"
+                : weather.tempC !== null
+                  ? `${weather.city ? `${weather.city} · ` : ""}${weather.tempC}°C ${weather.condition}`
+                  : "Set location for weather"}
+            </Text>
+            <Ionicons name="chevron-down" size={13} color={colors.inkMuted} />
+          </Pressable>
         </View>
 
         {hasCloset && (
@@ -346,12 +334,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
   brand: { fontFamily: fonts.display, fontSize: fontSizes.xl, color: colors.ink },
   prefBadge: {
     flexDirection: "row",
@@ -373,17 +355,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 5,
     borderRadius: radius.pill,
-    maxWidth: "74%",
+    alignSelf: "flex-start",
   },
   weatherText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink, flexShrink: 1 },
-  paletteRow: { flexDirection: "row", gap: 6 },
-  dot: {
-    width: 14,
-    height: 14,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
   contextBlock: { gap: spacing.xs },
   chipRow: { gap: spacing.xs, paddingVertical: 2, alignItems: "center" },
   subChip: {
