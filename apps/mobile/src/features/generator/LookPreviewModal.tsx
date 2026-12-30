@@ -15,7 +15,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import { Image, type ImageSource } from "expo-image";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ItemRow } from "../../db/schema";
@@ -52,15 +52,19 @@ async function readLocalBase64(uri: string | null | undefined): Promise<string |
 }
 
 /**
- * Look Studio (100% Free On-Device Styled Board by default + Optional Free-Tier AI Try-On tab).
- * Never nags for an API key during normal styling, and never shows a model wearing wrong clothes.
+ * Try-On Studio & Styled Board:
+ * - Opens straight to the **Try-On Model** using FREE zero-API-key HuggingFace OOTDiffusion
+ *   (or Gemini if configured) to dress Studio Model A/B or Your Own Photo in the EXACT outfit!
+ * - Caches every rendered look by `(modelId, sorted itemIds)` so re-viewing is instant.
+ * - Tab 2 shows the instant Styled Look Board + Match Score + Why It Works breakdown.
  */
 export function LookPreviewModal({ visible, onClose, items, outfitScore, contextLabel }: Props) {
-  const [tab, setTab] = useState<"board" | "tryon">("board");
+  const [tab, setTab] = useState<"tryon" | "board">("tryon");
   const [modelId, setModelId] = useState<StudioModel>("studio:classic_f");
   const [selfPhotoUri, setSelfPhotoUri] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const [statusNote, setStatusNote] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [liveUri, setLiveUri] = useState<string | null>(null);
   const localCache = useRef<Map<string, { uri: string; provider: string }>>(new Map());
 
@@ -94,7 +98,7 @@ export function LookPreviewModal({ visible, onClose, items, outfitScore, context
       : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85 });
     if (res.canceled || !res.assets[0]?.uri) return;
 
-    const resized = await manipulateAsync(res.assets[0].uri, [{ resize: { width: 1024 } }], {
+    const resized = await manipulateAsync(res.assets[0].uri, [{ resize: { width: 768 } }], {
       compress: 0.85,
       format: SaveFormat.JPEG,
     });
@@ -115,70 +119,82 @@ export function LookPreviewModal({ visible, onClose, items, outfitScore, context
     setLiveUri(null);
   };
 
-  // Only call /v1/try-on when the user explicitly opens the optional AI Try-On tab.
+  const runLiveTryOn = useCallback(async () => {
+    if (modelId === "user:self" && !selfPhotoUri) return;
+    const hit = localCache.current.get(cacheKey);
+    if (hit) {
+      setLiveUri(hit.uri);
+      setStatusNote(`Loaded from cache (${hit.provider}) · instant`);
+      setErrorMsg(null);
+      return;
+    }
+
+    setRendering(true);
+    setErrorMsg(null);
+    setStatusNote("Dressing model on free AI GPU (~15–30s)…");
+    try {
+      const modelImageBase64 =
+        modelId === "user:self" ? await readLocalBase64(selfPhotoUri) : undefined;
+      const garments = await Promise.all(
+        items
+          .filter((x): x is { slot: SlotKey; item: ItemRow } => Boolean(x.item))
+          .map(async (x) => ({
+            slot: x.slot,
+            name: x.item.name,
+            imageBase64: await readLocalBase64(x.item.imageCutoutUri),
+            sampleKey: x.item.imageCutoutUri?.startsWith("sample:")
+              ? x.item.imageCutoutUri.replace("sample:", "")
+              : undefined,
+          })),
+      );
+
+      const res = await requestTryOn({ modelId, itemIds, modelImageBase64, garments });
+      const isLiveImage = res.imageUri.startsWith("data:") || res.imageUri.startsWith("http");
+      if (isLiveImage) {
+        localCache.current.set(cacheKey, { uri: res.imageUri, provider: res.provider });
+        setLiveUri(res.imageUri);
+        setStatusNote(
+          res.cacheHit
+            ? `Server cache hit (${res.provider}) · $0`
+            : `Live AI Try-On (${res.provider}) · exact selected pieces`,
+        );
+      } else {
+        setLiveUri(null);
+        setErrorMsg("Free Try-On returned no image — tap Retry or check Styled Board.");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not reach Try-On server";
+      setLiveUri(null);
+      setErrorMsg(`Free GPU busy or offline (${msg.slice(0, 70)}). Tap Retry!`);
+    } finally {
+      setRendering(false);
+    }
+  }, [cacheKey, itemIds, items, modelId, selfPhotoUri]);
+
+  // Auto-run Try-On when modal opens on the Try-On tab (uses cache immediately if already rendered).
   useEffect(() => {
     if (!visible || tab !== "tryon") return;
     if (modelId === "user:self" && !selfPhotoUri) {
       setLiveUri(null);
       return;
     }
-
     const hit = localCache.current.get(cacheKey);
     if (hit) {
-      setLiveUri(hit.uri.startsWith("data:") || hit.uri.startsWith("http") ? hit.uri : null);
-      setStatusNote(`Loaded from render cache (${hit.provider}) · 0 tokens`);
-      setRendering(false);
+      setLiveUri(hit.uri);
+      setStatusNote(`Loaded from cache (${hit.provider}) · instant`);
+      setErrorMsg(null);
       return;
     }
+    if (exactDemoSource) {
+      setLiveUri(null);
+      setStatusNote("Exact pre-rendered studio match · instant");
+      setErrorMsg(null);
+      return;
+    }
+    void runLiveTryOn();
+  }, [visible, tab, modelId, selfPhotoUri, cacheKey, exactDemoSource, runLiveTryOn]);
 
-    let cancelled = false;
-    (async () => {
-      setRendering(true);
-      try {
-        const modelImageBase64 =
-          modelId === "user:self" ? await readLocalBase64(selfPhotoUri) : undefined;
-        const garments = await Promise.all(
-          items
-            .filter((x): x is { slot: SlotKey; item: ItemRow } => Boolean(x.item))
-            .map(async (x) => ({
-              slot: x.slot,
-              name: x.item.name,
-              imageBase64: await readLocalBase64(x.item.imageCutoutUri),
-              sampleKey: x.item.imageCutoutUri?.startsWith("sample:")
-                ? x.item.imageCutoutUri.replace("sample:", "")
-                : undefined,
-            })),
-        );
-        const res = await requestTryOn({ modelId, itemIds, modelImageBase64, garments });
-        if (cancelled) return;
-        const isLiveImage = res.imageUri.startsWith("data:") || res.imageUri.startsWith("http");
-        if (isLiveImage) {
-          localCache.current.set(cacheKey, { uri: res.imageUri, provider: res.provider });
-          setLiveUri(res.imageUri);
-          setStatusNote(
-            res.cacheHit
-              ? "Server cache hit · 0 tokens"
-              : "Rendered live via Gemini Free-Tier Try-On",
-          );
-        } else {
-          setLiveUri(null);
-          setStatusNote(exactDemoSource ? "Exact pre-rendered sample look" : "");
-        }
-      } catch {
-        if (cancelled) return;
-        setLiveUri(null);
-        setStatusNote(exactDemoSource ? "Offline · Exact pre-rendered sample look" : "");
-      } finally {
-        if (!cancelled) setRendering(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [visible, tab, modelId, selfPhotoUri, cacheKey, itemIds, items, exactDemoSource]);
-
-  const matchedPreviewSource: ImageSource | null = liveUri ? { uri: liveUri } : exactDemoSource;
+  const previewSource: ImageSource | null = liveUri ? { uri: liveUri } : exactDemoSource;
 
   return (
     <Modal
@@ -190,9 +206,9 @@ export function LookPreviewModal({ visible, onClose, items, outfitScore, context
       <SafeAreaView style={styles.safe}>
         <View style={styles.topRow}>
           <View>
-            <Text style={styles.heading}>Look Studio</Text>
+            <Text style={styles.heading}>Try-On Studio</Text>
             <Text style={styles.subtitle}>
-              {(contextLabel ?? "STYLED FOR YOUR CONTEXT").toUpperCase()}
+              {(contextLabel ?? "FREE LIVE AI TRY-ON · NO API KEY").toUpperCase()}
             </Text>
           </View>
           <Pressable
@@ -206,19 +222,121 @@ export function LookPreviewModal({ visible, onClose, items, outfitScore, context
 
         <View style={styles.toggleRow}>
           <Pill
-            label="Styled Board (Free)"
-            active={tab === "board"}
-            onPress={() => setTab("board")}
-          />
-          <Pill
-            label="AI Try-On (Optional)"
+            label="Try-On Model (Free)"
             active={tab === "tryon"}
             onPress={() => setTab("tryon")}
           />
+          <Pill label="Styled Board" active={tab === "board"} onPress={() => setTab("board")} />
         </View>
 
         <ScrollView contentContainerStyle={styles.scroll}>
-          {tab === "board" ? (
+          {tab === "tryon" ? (
+            <>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.modelRow}
+              >
+                {MODEL_OPTIONS.map((m) => (
+                  <Pressable
+                    key={m.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: modelId === m.id }}
+                    onPress={() => setModelId(m.id)}
+                    style={[styles.modelChip, modelId === m.id && styles.modelChipActive]}
+                  >
+                    <Text
+                      style={[styles.modelChipText, modelId === m.id && styles.modelChipTextActive]}
+                    >
+                      {m.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              {modelId === "user:self" && !selfPhotoUri ? (
+                <Card style={styles.optInCard}>
+                  <Ionicons name="shield-checkmark-outline" size={34} color={colors.accent} />
+                  <Text style={styles.optInTitle}>Try Clothes On Yourself (Free & Private)</Text>
+                  <Text style={styles.optInBody}>
+                    Snap or pick one full-body standing photo (facing forward, plain clothes work
+                    best). Saved only on your phone — delete anytime!
+                  </Text>
+                  <Button
+                    label="Take Full-Body Photo"
+                    icon={<Ionicons name="camera-outline" size={18} color={colors.onAccent} />}
+                    onPress={() => pickSelfPhoto(true)}
+                  />
+                  <Button
+                    variant="secondary"
+                    label="Pick From Gallery"
+                    icon={<Ionicons name="images-outline" size={18} color={colors.accent} />}
+                    onPress={() => pickSelfPhoto(false)}
+                  />
+                </Card>
+              ) : rendering ? (
+                <Card style={styles.stageCard}>
+                  <View style={styles.portraitWrap}>
+                    <View style={styles.loadingBox}>
+                      <Shimmer style={styles.shimmerPortrait} />
+                      <Ionicons name="sparkles" size={28} color={colors.accent} />
+                      <Text style={styles.loadingText}>Dressing model in your exact clothes…</Text>
+                      <Text style={styles.loadingSub}>
+                        Running free Virtual Try-On GPU (~15–30s first time, cached after)
+                      </Text>
+                    </View>
+                  </View>
+                </Card>
+              ) : previewSource ? (
+                <Card style={styles.stageCard}>
+                  <View style={styles.portraitWrap}>
+                    <Image
+                      source={previewSource}
+                      contentFit="cover"
+                      transition={220}
+                      accessibilityLabel="Photorealistic outfit try-on preview"
+                      style={styles.portrait}
+                    />
+                  </View>
+                  <View style={styles.statusStrip}>
+                    <Ionicons name="sparkles" size={14} color={colors.accent} />
+                    <Text style={styles.statusText}>{statusNote}</Text>
+                  </View>
+                  {modelId === "user:self" && selfPhotoUri && (
+                    <View style={styles.selfActions}>
+                      <Pressable onPress={() => pickSelfPhoto(false)}>
+                        <Text style={styles.linkText}>Change Photo</Text>
+                      </Pressable>
+                      <Pressable onPress={deleteSelfPhoto}>
+                        <Text style={[styles.linkText, { color: colors.error }]}>
+                          Delete My Photo
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </Card>
+              ) : (
+                <Card style={styles.optInCard}>
+                  <Ionicons name="cloud-offline-outline" size={32} color={colors.accent} />
+                  <Text style={styles.optInTitle}>Ready to Render Try-On</Text>
+                  <Text style={styles.optInBody}>
+                    {errorMsg ??
+                      "Tap below to dress the model in these exact pieces using free AI."}
+                  </Text>
+                  <Button
+                    label="Render Try-On Now"
+                    icon={<Ionicons name="sparkles" size={18} color={colors.onAccent} />}
+                    onPress={() => void runLiveTryOn()}
+                  />
+                  <Button
+                    variant="secondary"
+                    label="View Styled Board"
+                    onPress={() => setTab("board")}
+                  />
+                </Card>
+              )}
+            </>
+          ) : (
             <Card style={styles.boardCard}>
               {outfitScore && (
                 <View style={styles.boardScoreRow}>
@@ -275,105 +393,6 @@ export function LookPreviewModal({ visible, onClose, items, outfitScore, context
                 </View>
               )}
             </Card>
-          ) : (
-            <>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.modelRow}
-              >
-                {MODEL_OPTIONS.map((m) => (
-                  <Pressable
-                    key={m.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: modelId === m.id }}
-                    onPress={() => setModelId(m.id)}
-                    style={[styles.modelChip, modelId === m.id && styles.modelChipActive]}
-                  >
-                    <Text
-                      style={[styles.modelChipText, modelId === m.id && styles.modelChipTextActive]}
-                    >
-                      {m.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-
-              {modelId === "user:self" && !selfPhotoUri ? (
-                <Card style={styles.optInCard}>
-                  <Ionicons name="shield-checkmark-outline" size={34} color={colors.accent} />
-                  <Text style={styles.optInTitle}>Try Clothes On Yourself (Opt-In)</Text>
-                  <Text style={styles.optInBody}>
-                    Add one full-body reference photo stored privately on your phone. Delete it
-                    anytime, or stay on Styled Board / Studio Model with zero personal photos.
-                  </Text>
-                  <Button
-                    label="Take Full-Body Photo"
-                    icon={<Ionicons name="camera-outline" size={18} color={colors.onAccent} />}
-                    onPress={() => pickSelfPhoto(true)}
-                  />
-                  <Button
-                    variant="secondary"
-                    label="Pick From Gallery"
-                    icon={<Ionicons name="images-outline" size={18} color={colors.accent} />}
-                    onPress={() => pickSelfPhoto(false)}
-                  />
-                </Card>
-              ) : rendering ? (
-                <Card style={styles.stageCard}>
-                  <View style={styles.portraitWrap}>
-                    <View style={styles.loadingBox}>
-                      <Shimmer style={styles.shimmerPortrait} />
-                      <Text style={styles.loadingText}>Dressing model in your exact pieces…</Text>
-                    </View>
-                  </View>
-                </Card>
-              ) : matchedPreviewSource ? (
-                <Card style={styles.stageCard}>
-                  <View style={styles.portraitWrap}>
-                    <Image
-                      source={matchedPreviewSource}
-                      contentFit="cover"
-                      transition={220}
-                      accessibilityLabel="Photorealistic outfit try-on preview"
-                      style={styles.portrait}
-                    />
-                  </View>
-                  <View style={styles.statusStrip}>
-                    <Ionicons name="sparkles" size={14} color={colors.accent} />
-                    <Text style={styles.statusText}>{statusNote}</Text>
-                  </View>
-                  {modelId === "user:self" && selfPhotoUri && (
-                    <View style={styles.selfActions}>
-                      <Pressable onPress={() => pickSelfPhoto(false)}>
-                        <Text style={styles.linkText}>Change Photo</Text>
-                      </Pressable>
-                      <Pressable onPress={deleteSelfPhoto}>
-                        <Text style={[styles.linkText, { color: colors.error }]}>
-                          Delete My Photo
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                </Card>
-              ) : (
-                <Card style={styles.optInCard}>
-                  <Ionicons name="sparkles-outline" size={32} color={colors.accent} />
-                  <Text style={styles.optInTitle}>Enable Free-Tier AI Try-On</Text>
-                  <Text style={styles.optInBody}>
-                    Photorealistic try-on of arbitrary custom combos uses Google AI Studio&apos;s
-                    free tier (no credit card required at aistudio.google.com). Everything else —
-                    smart scoring, weather, occasion, and your Styled Board — works 100% free inside
-                    the app right now!
-                  </Text>
-                  <Button
-                    variant="secondary"
-                    label="Back to Styled Board"
-                    onPress={() => setTab("board")}
-                  />
-                </Card>
-              )}
-            </>
           )}
 
           <Card style={styles.detailsCard}>
@@ -473,9 +492,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   portrait: { width: "100%", height: "100%" },
-  loadingBox: { flex: 1, alignItems: "center", justifyContent: "center" },
+  loadingBox: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+  },
   shimmerPortrait: { position: "absolute", inset: 0 },
-  loadingText: { fontFamily: fonts.uiMedium, fontSize: fontSizes.sm, color: colors.ink },
+  loadingText: {
+    fontFamily: fonts.uiSemiBold,
+    fontSize: fontSizes.md,
+    color: colors.ink,
+    textAlign: "center",
+  },
+  loadingSub: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkMuted, textAlign: "center" },
   statusStrip: {
     flexDirection: "row",
     alignItems: "center",

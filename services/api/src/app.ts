@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
+import { FreeVtoProvider } from "./ai/freeVto";
 import { AiGateway } from "./ai/gateway";
 import { GeminiProvider } from "./ai/gemini";
 import { MemoryBudget, MemoryJobLog, MemoryTagCache, MemoryTryOnCache } from "./ai/memory";
@@ -10,8 +11,10 @@ import { BudgetExceededError, type TryOnGarmentInput } from "./ai/types";
 function defaultProvider() {
   const mode = process.env.AI_MODE;
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (mode !== "mock" && apiKey) return new GeminiProvider(apiKey);
-  return new MockProvider();
+  if (mode === "mock" || process.env.VITEST) return new MockProvider();
+  if (apiKey) return new GeminiProvider(apiKey);
+  // Default when no API key is configured: Free HuggingFace OOTDiffusion Virtual Try-On ($0, no key!).
+  return new FreeVtoProvider();
 }
 
 export function createApp(gateway?: AiGateway) {
@@ -38,7 +41,7 @@ export function createApp(gateway?: AiGateway) {
     }),
   );
 
-  // Phase 1 garment analysis route: hash-cached structured Gemini tagging.
+  // Phase 1 garment analysis route: hash-cached structured tagging.
   const handleAnalyze = async (c: Context) => {
     const body = (await c.req.json()) as {
       imageBase64?: string;

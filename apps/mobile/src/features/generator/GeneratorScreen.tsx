@@ -246,8 +246,8 @@ export function GeneratorScreen() {
             <View style={{ flex: 1 }}>
               <Button
                 variant="secondary"
-                label="Look Studio"
-                icon={<Ionicons name="layers-outline" size={18} color={colors.accent} />}
+                label="Try On Model"
+                icon={<Ionicons name="body-outline" size={18} color={colors.accent} />}
                 onPress={() => setPreviewOpen(true)}
               />
             </View>

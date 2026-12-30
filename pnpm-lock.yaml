@@ -358,6 +358,9 @@ importers:
       '@google/genai':
         specifier: ^3.12.0
         version: 3.12.0(supports-color@8.1.1)
+      '@gradio/client':
+        specifier: ^2.9.0
+        version: 2.9.0
       '@hono/node-server':
         specifier: ^2.2.0
         version: 2.2.0(hono@5.0.6)
@@ -1233,6 +1236,10 @@ packages:
     peerDependenciesMeta:
       '@modelcontextprotocol/sdk':
         optional: true
+
+  '@gradio/client@2.9.0':
+    resolution: {integrity: sha512-Vc1q9vpRtL8S5Tt4f0ZWeELuW+o2vgtLq5RM7wbECK7KYBmauKmWUnuwBVxqpvBV+gnYcZPp4eZSzRj+qB9+Ew==}
+    engines: {node: '>=18.0.0'}
 
   '@hono/node-server@2.2.0':
     resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
@@ -2726,6 +2733,9 @@ packages:
   fetch-blob@3.2.0:
     resolution: {integrity: sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==}
     engines: {node: ^12.20 || >= 14.13}
+
+  fetch-event-stream@0.1.6:
+    resolution: {integrity: sha512-GREtJ5HNikdU2AXtZ6E/5bk+aslMU6ie5mPG6H9nvsdDkkHQ6m5lHwmmmDTOBexok9hApQ7EprsXCdmz9ZC68w==}
 
   fetch-nodeshim@0.4.12:
     resolution: {integrity: sha512-DxrjbMfYLxVX6jxRDewznK5LqRftGWVt+BWCmz/07iQZ4YswOOiIclmyWfzACC9/f/lShnBqVky+HBMSrVvy0g==}
@@ -4996,6 +5006,10 @@ snapshots:
       - supports-color
       - utf-8-validate
 
+  '@gradio/client@2.9.0':
+    dependencies:
+      fetch-event-stream: 0.1.6
+
   '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:
       hono: 5.0.6
@@ -6333,6 +6347,8 @@ snapshots:
     dependencies:
       node-domexception: 1.0.0
       web-streams-polyfill: 3.3.3
+
+  fetch-event-stream@0.1.6: {}
 
   fetch-nodeshim@0.4.12: {}
 
