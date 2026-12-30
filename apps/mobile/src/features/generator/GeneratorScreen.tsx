@@ -12,6 +12,7 @@ import { StylePreferenceModal } from "../profile/StylePreferenceModal";
 import { useUserPrefs } from "../profile/useUserPrefs";
 import { saveOutfitLook, useSavedOutfits } from "../saved/useSavedOutfits";
 import { useWeather } from "../weather/useWeather";
+import { WeatherSheetModal } from "../weather/WeatherSheetModal";
 import { LookPreviewModal } from "./LookPreviewModal";
 import { SlotCard } from "./SlotCard";
 import { type GeneratorMode, type SlotKey, useGenerator } from "./useGenerator";
@@ -51,11 +52,12 @@ const SLOT_LABELS: Record<SlotKey, string> = {
 export function GeneratorScreen() {
   const { stylePreference, isLoaded } = useUserPrefs();
   const closet = useCloset(stylePreference);
-  const { weather, refreshWeather, cyclePreset } = useWeather();
+  const { weather, permissionDenied, refreshLive, selectCity, setCustomForecast } = useWeather();
   const { taste } = useSavedOutfits(closet);
   const g = useGenerator(closet, weather, taste);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [prefModalOpen, setPrefModalOpen] = useState(false);
+  const [weatherSheetOpen, setWeatherSheetOpen] = useState(false);
 
   const hasDresses = closet.some((i) => i.category === "dress" || i.category === "traditional");
   const visibleModes = MODES.filter((m) => m.key !== "one_piece" || hasDresses);
@@ -93,56 +95,66 @@ export function GeneratorScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.headerRow}>
-          <View>
-            <View style={styles.titleRow}>
-              <Text style={styles.brand}>The Closet Edit</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Change wardrobe style preference"
-                onPress={() => setPrefModalOpen(true)}
-                style={styles.prefBadge}
-              >
-                <Ionicons
-                  name={
-                    stylePreference === "menswear"
-                      ? "man-outline"
-                      : stylePreference === "womenswear"
-                        ? "woman-outline"
-                        : "people-outline"
-                  }
-                  size={13}
-                  color={colors.accent}
-                />
-                <Text style={styles.prefText}>{prefLabel}</Text>
-              </Pressable>
-            </View>
+        <View style={styles.headerBlock}>
+          <View style={styles.titleRow}>
+            <Text style={styles.brand}>The Closet Edit</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Weather context, tap to change or long press to refresh GPS"
-              onPress={cyclePreset}
-              onLongPress={() => void refreshWeather()}
+              accessibilityLabel="Change wardrobe style preference"
+              onPress={() => setPrefModalOpen(true)}
+              style={styles.prefBadge}
+            >
+              <Ionicons
+                name={
+                  stylePreference === "menswear"
+                    ? "man-outline"
+                    : stylePreference === "womenswear"
+                      ? "woman-outline"
+                      : "people-outline"
+                }
+                size={13}
+                color={colors.accent}
+              />
+              <Text style={styles.prefText}>{prefLabel}</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.metaRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Weather and location settings"
+              onPress={() => setWeatherSheetOpen(true)}
               style={styles.weatherPill}
             >
               <Ionicons
-                name={weather.rain ? "rainy-outline" : "partly-sunny-outline"}
+                name={
+                  weather.source === "unavailable"
+                    ? "location-outline"
+                    : weather.rain
+                      ? "rainy-outline"
+                      : "partly-sunny-outline"
+                }
                 size={14}
                 color={colors.accent}
               />
-              <Text style={styles.weatherText}>
-                {weather.city ? `${weather.city} · ` : ""}
-                {weather.tempC !== null ? `${weather.tempC}°C ` : ""}
-                {weather.condition}
+              <Text style={styles.weatherText} numberOfLines={1}>
+                {weather.source === "loading"
+                  ? "Updating local weather…"
+                  : weather.tempC !== null
+                    ? `${weather.city ? `${weather.city} · ` : ""}${weather.tempC}°C ${weather.condition}`
+                    : "Set location for weather"}
               </Text>
+              <Ionicons name="chevron-down" size={13} color={colors.inkMuted} />
             </Pressable>
+
+            {hasCloset && (
+              <View style={styles.paletteRow} accessibilityLabel="Outfit colour palette">
+                {palette.map((c) => (
+                  <View key={c} style={[styles.dot, { backgroundColor: swatch([c]) }]} />
+                ))}
+              </View>
+            )}
           </View>
-          {hasCloset && (
-            <View style={styles.paletteRow} accessibilityLabel="Outfit colour palette">
-              {palette.map((c) => (
-                <View key={c} style={[styles.dot, { backgroundColor: swatch([c]) }]} />
-              ))}
-            </View>
-          )}
         </View>
 
         {hasCloset && (
@@ -304,6 +316,16 @@ export function GeneratorScreen() {
         contextLabel={`${g.occasion} · ${g.timeOfDay}${weather.tempC !== null ? ` · ${weather.tempC}°C ${weather.condition}` : ""}`}
       />
 
+      <WeatherSheetModal
+        visible={weatherSheetOpen}
+        weather={weather}
+        permissionDenied={permissionDenied}
+        onClose={() => setWeatherSheetOpen(false)}
+        onUseGps={refreshLive}
+        onSelectCity={selectCity}
+        onApplyCustom={setCustomForecast}
+      />
+
       <StylePreferenceModal
         visible={prefModalOpen || (isLoaded && stylePreference === null)}
         current={stylePreference}
@@ -317,16 +339,27 @@ export function GeneratorScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: 180 },
-  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  headerBlock: { gap: 6 },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
   brand: { fontFamily: fonts.display, fontSize: fontSizes.xl, color: colors.ink },
   prefBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     backgroundColor: colors.accentSoft,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: radius.pill,
   },
   prefText: { fontFamily: fonts.uiSemiBold, fontSize: 11, color: colors.accent },
@@ -334,15 +367,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    marginTop: 4,
     backgroundColor: colors.cardSolid,
+    borderWidth: 1,
+    borderColor: colors.line,
     paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: radius.pill,
-    alignSelf: "flex-start",
+    maxWidth: "74%",
   },
-  weatherText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink },
-  paletteRow: { flexDirection: "row", gap: 6, paddingTop: 10 },
+  weatherText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink, flexShrink: 1 },
+  paletteRow: { flexDirection: "row", gap: 6 },
   dot: {
     width: 14,
     height: 14,

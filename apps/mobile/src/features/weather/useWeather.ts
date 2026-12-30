@@ -6,7 +6,16 @@ export interface WeatherState {
   rain: boolean;
   condition: string;
   city: string | null;
-  source: "gps" | "manual" | "loading";
+  source: "gps" | "city" | "custom" | "loading" | "unavailable";
+}
+
+export interface CityResult {
+  id: number;
+  name: string;
+  region?: string;
+  country?: string;
+  latitude: number;
+  longitude: number;
 }
 
 function wmoToCondition(code: number): { condition: string; rain: boolean } {
@@ -19,84 +28,161 @@ function wmoToCondition(code: number): { condition: string; rain: boolean } {
   return { condition: "Mild", rain: false };
 }
 
-const DEFAULT_PRESET: Omit<WeatherState, "source"> = {
-  tempC: 24,
-  rain: false,
-  condition: "Warm & Clear",
-  city: "Manual",
-};
-
-const MANUAL_PRESETS: Omit<WeatherState, "source">[] = [
-  DEFAULT_PRESET,
-  { tempC: 15, rain: true, condition: "Cool & Rainy", city: "Manual" },
-  { tempC: 10, rain: false, condition: "Chilly", city: "Manual" },
-  { tempC: 30, rain: false, condition: "Hot", city: "Manual" },
-];
+async function fetchOpenMeteo(
+  latitude: number,
+  longitude: number,
+): Promise<{ tempC: number; rain: boolean; condition: string }> {
+  const res = await fetch(
+    `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(4)}&longitude=${longitude.toFixed(4)}&current=temperature_2m,precipitation,weather_code`,
+  );
+  if (!res.ok) throw new Error(`Weather HTTP ${res.status}`);
+  const data = (await res.json()) as {
+    current?: { temperature_2m?: number; precipitation?: number; weather_code?: number };
+  };
+  const cur = data.current;
+  const wmo = wmoToCondition(cur?.weather_code ?? 1);
+  return {
+    tempC: typeof cur?.temperature_2m === "number" ? Math.round(cur.temperature_2m) : 21,
+    rain: wmo.rain || (cur?.precipitation ?? 0) > 0.2,
+    condition: wmo.condition,
+  };
+}
 
 /**
- * Fetches live local weather via GPS + Open-Meteo (100% free, zero API key needed!).
- * Falls back cleanly to tappable manual presets if location permission is denied.
+ * Free Open-Meteo Geocoding city search (0 API keys, instant worldwide coverage).
+ */
+export async function searchWeatherCities(query: string): Promise<CityResult[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const res = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=en&format=json`,
+  );
+  if (!res.ok) return [];
+  const data = (await res.json()) as {
+    results?: {
+      id: number;
+      name: string;
+      admin1?: string;
+      country?: string;
+      latitude: number;
+      longitude: number;
+    }[];
+  };
+  return (data.results ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    region: r.admin1,
+    country: r.country,
+    latitude: r.latitude,
+    longitude: r.longitude,
+  }));
+}
+
+/**
+ * Live local weather via GPS + Open-Meteo (100% free, zero API key),
+ * plus explicit city search (for travel/denied GPS) and deliberate custom override.
  */
 export function useWeather() {
   const [weather, setWeather] = useState<WeatherState>({
-    tempC: 21,
+    tempC: null,
     rain: false,
-    condition: "Tap for live weather",
+    condition: "Checking local weather…",
     city: null,
     source: "loading",
   });
-  const [, setPresetIdx] = useState(0);
+  const [permissionDenied, setPermissionDenied] = useState(false);
 
-  const fetchLive = useCallback(async () => {
+  const refreshLive = useCallback(async () => {
+    setWeather((prev) => ({ ...prev, source: "loading" }));
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== "granted") {
-        setWeather({ ...DEFAULT_PRESET, source: "manual" });
+        setPermissionDenied(true);
+        setWeather({
+          tempC: null,
+          rain: false,
+          condition: "Set city or enable GPS",
+          city: null,
+          source: "unavailable",
+        });
         return;
       }
+      setPermissionDenied(false);
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
       const { latitude, longitude } = pos.coords;
 
-      const [weatherRes, geo] = await Promise.all([
-        fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(4)}&longitude=${longitude.toFixed(4)}&current=temperature_2m,precipitation,weather_code`,
-        ),
+      const [forecast, geo] = await Promise.all([
+        fetchOpenMeteo(latitude, longitude),
         Location.reverseGeocodeAsync({ latitude, longitude }).catch(() => []),
       ]);
-
-      const data = (await weatherRes.json()) as {
-        current?: { temperature_2m?: number; precipitation?: number; weather_code?: number };
-      };
-      const cur = data.current;
-      const wmo = wmoToCondition(cur?.weather_code ?? 1);
-      const city = geo[0]?.city ?? geo[0]?.subregion ?? geo[0]?.region ?? "Local";
+      const city = geo[0]?.city ?? geo[0]?.subregion ?? geo[0]?.region ?? "Current location";
 
       setWeather({
-        tempC: typeof cur?.temperature_2m === "number" ? Math.round(cur.temperature_2m) : 21,
-        rain: wmo.rain || (cur?.precipitation ?? 0) > 0.2,
-        condition: wmo.condition,
+        ...forecast,
         city,
         source: "gps",
       });
     } catch {
-      setWeather({ ...DEFAULT_PRESET, source: "manual" });
+      setWeather({
+        tempC: null,
+        rain: false,
+        condition: "Set city or enable GPS",
+        city: null,
+        source: "unavailable",
+      });
     }
   }, []);
 
-  useEffect(() => {
-    void fetchLive();
-  }, [fetchLive]);
+  const selectCity = useCallback(async (city: CityResult) => {
+    setWeather((prev) => ({ ...prev, source: "loading", city: city.name }));
+    try {
+      const forecast = await fetchOpenMeteo(city.latitude, city.longitude);
+      setWeather({
+        ...forecast,
+        city: city.name,
+        source: "city",
+      });
+    } catch {
+      setWeather({
+        tempC: null,
+        rain: false,
+        condition: "Could not load forecast",
+        city: city.name,
+        source: "unavailable",
+      });
+    }
+  }, []);
 
-  const cyclePreset = useCallback(() => {
-    setPresetIdx((prev) => {
-      const next = (prev + 1) % MANUAL_PRESETS.length;
-      const p = MANUAL_PRESETS[next];
-      if (p) setWeather({ ...p, source: "manual" });
-      return next;
+  const setCustomForecast = useCallback((tempC: number, rain: boolean) => {
+    const condition = rain
+      ? tempC <= 4
+        ? "Snow"
+        : "Rain"
+      : tempC >= 28
+        ? "Hot"
+        : tempC <= 13
+          ? "Chilly"
+          : "Clear";
+    setWeather({
+      tempC,
+      rain,
+      condition,
+      city: "Custom",
+      source: "custom",
     });
   }, []);
 
-  return { weather, refreshWeather: fetchLive, cyclePreset };
+  useEffect(() => {
+    void refreshLive();
+  }, [refreshLive]);
+
+  return {
+    weather,
+    permissionDenied,
+    refreshLive,
+    selectCity,
+    setCustomForecast,
+  };
 }
