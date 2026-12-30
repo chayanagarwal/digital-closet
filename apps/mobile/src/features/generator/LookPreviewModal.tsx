@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import type { OutfitScore } from "@wardrobe/schemas";
 import { Button, Card, colors, fontSizes, fonts, Pill, radius, spacing } from "@wardrobe/ui";
 import { Directory, File, Paths } from "expo-file-system";
-import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
@@ -11,7 +10,6 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ItemRow, StylePreference } from "../../db/schema";
 import { ItemVisual } from "../closet/ItemCard";
-import { MANNEQUINS, resolveItemImage } from "../closet/sampleImages";
 import { swatch } from "../closet/seed";
 import type { SlotKey } from "./useGenerator";
 
@@ -24,56 +22,17 @@ interface Props {
   contextLabel?: string;
 }
 
-/** Anatomical stage height (px). Anchors match measured ruler % on male.png & female.png. */
-const STAGE_H = 470;
-const pct = (p: number) => Math.round((STAGE_H * p) / 100);
-
-function CutoutLayer({
-  item,
-  width,
-  height,
-  style,
-}: {
-  item: ItemRow;
-  width: number;
-  height: number;
-  style?: object;
-}) {
-  const src = resolveItemImage(item.imageCutoutUri);
-  if (!src) return null;
-  return (
-    <View style={[styles.cutoutShadow, { width, height }, style]} pointerEvents="none">
-      <Image
-        source={src}
-        contentFit="contain"
-        transition={140}
-        accessibilityLabel={item.name}
-        style={{ width: "100%", height: "100%" }}
-      />
-    </View>
-  );
-}
-
 /**
- * Zero-Token Outfit Studio (ADR D-06):
- * - **Mannequin (Default):** Drapes your transparent PNG cut-outs directly onto a sculpted
- *   boutique mannequin (Male or Female matching your wardrobe preference) — $0, <16ms, offline!
- * - **Flat Canvas:** Clean overlapping editorial layout without mannequin body.
- * - **Moodboard:** Individual piece grid + Match Score + Why It Works + Palette.
- * - **Optional Face Check:** Sits neatly over the mannequin head for instant skin-tone check.
+ * Clean, Editorial Outfit Studio (Indyx / Whering style — zero broken body overlays, 0 AI tokens):
+ * - **Look Board (Default):** Structured, spacious editorial outfit board showing every piece at
+ *   true proportions with zero clipping, zero awkward mannequin gaps, and optional private Face
+ *   Colour Check medallion right beside the neckline.
+ * - **Piece Details:** Full breakdown of every item, tags, optional size/fit notes, and palette.
  */
-export function LookPreviewModal({
-  visible,
-  onClose,
-  items,
-  outfitScore,
-  stylePreference,
-  contextLabel,
-}: Props) {
-  const [view, setView] = useState<"mannequin" | "canvas" | "moodboard">("mannequin");
-  const [tucked, setTucked] = useState(true);
-  const [showFaceCheck, setShowFaceCheck] = useState(true);
+export function LookPreviewModal({ visible, onClose, items, outfitScore, contextLabel }: Props) {
+  const [view, setView] = useState<"board" | "details">("board");
   const [faceUri, setFaceUri] = useState<string | null>(null);
+  const [showFace, setShowFace] = useState(true);
 
   useEffect(() => {
     const f = new File(Paths.document, "profile", "face.jpg");
@@ -86,14 +45,6 @@ export function LookPreviewModal({
     [items],
   );
   const palette = [...new Set(items.flatMap((x) => x.item?.colors ?? []))].slice(0, 6);
-
-  // Pick sculpted mannequin matching user preference (or female when trying a dress in All mode).
-  const mannequinGender =
-    stylePreference === "menswear"
-      ? "male"
-      : stylePreference === "womenswear" || bySlot.dress
-        ? "female"
-        : "male";
 
   const pickFacePhoto = async (useCamera: boolean) => {
     const res = useCamera
@@ -114,7 +65,7 @@ export function LookPreviewModal({
     if (dest.exists) dest.delete();
     new File(resized.uri).copy(dest);
     setFaceUri(dest.uri);
-    setShowFaceCheck(true);
+    setShowFace(true);
   };
 
   const deleteFacePhoto = () => {
@@ -123,15 +74,7 @@ export function LookPreviewModal({
     setFaceUri(null);
   };
 
-  const dressHeight =
-    bySlot.dress?.subcategory === "gown" || bySlot.dress?.subcategory === "maxi"
-      ? pct(76)
-      : bySlot.dress?.subcategory === "mini"
-        ? pct(46)
-        : pct(61);
-
-  const isLongCoat = bySlot.layer?.subcategory === "coat";
-  const isMannequin = view === "mannequin";
+  const extras = [bySlot.bag, bySlot.accessory].filter((x): x is ItemRow => Boolean(x));
 
   return (
     <Modal
@@ -152,35 +95,23 @@ export function LookPreviewModal({
         </View>
 
         <View style={styles.toggleRow}>
+          <Pill label="Look Board" active={view === "board"} onPress={() => setView("board")} />
           <Pill
-            label="Mannequin"
-            active={view === "mannequin"}
-            onPress={() => setView("mannequin")}
-          />
-          <Pill label="Flat Canvas" active={view === "canvas"} onPress={() => setView("canvas")} />
-          <Pill
-            label="Moodboard"
-            active={view === "moodboard"}
-            onPress={() => setView("moodboard")}
+            label="Piece Breakdown"
+            active={view === "details"}
+            onPress={() => setView("details")}
           />
         </View>
 
         <ScrollView contentContainerStyle={styles.scroll}>
-          {view !== "moodboard" ? (
-            <View style={styles.stageCard}>
-              <View style={styles.canvasToolbar}>
-                {!bySlot.dress && bySlot.top && bySlot.bottom ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      setTucked((t) => !t);
-                    }}
-                    style={styles.toolBtn}
-                  >
-                    <Ionicons name="swap-vertical-outline" size={14} color={colors.accent} />
-                    <Text style={styles.toolBtnText}>{tucked ? "Tucked in" : "Untucked"}</Text>
-                  </Pressable>
+          {view === "board" ? (
+            <View style={styles.boardShell}>
+              {/* Header strip: Match score + optional Face Colour Check */}
+              <View style={styles.boardTopBar}>
+                {outfitScore ? (
+                  <View style={styles.scoreWrap}>
+                    <Text style={styles.scorePill}>{outfitScore.score}% match</Text>
+                  </View>
                 ) : (
                   <View />
                 )}
@@ -189,21 +120,21 @@ export function LookPreviewModal({
                   <View style={styles.faceTools}>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => setShowFaceCheck((s) => !s)}
+                      onPress={() => setShowFace((s) => !s)}
                       style={styles.toolBtn}
                     >
                       <Ionicons
-                        name={showFaceCheck ? "eye-outline" : "eye-off-outline"}
+                        name={showFace ? "eye-outline" : "eye-off-outline"}
                         size={14}
                         color={colors.accent}
                       />
-                      <Text style={styles.toolBtnText}>
-                        {showFaceCheck ? "Hide face" : "Show face"}
+                      <Text style={styles.toolText}>
+                        {showFace ? "Hide selfie" : "Show selfie"}
                       </Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Remove saved face photo"
+                      accessibilityLabel="Delete saved selfie"
                       onPress={deleteFacePhoto}
                       style={styles.toolIconBtn}
                     >
@@ -218,150 +149,140 @@ export function LookPreviewModal({
                     style={styles.toolBtn}
                   >
                     <Ionicons name="happy-outline" size={14} color={colors.accent} />
-                    <Text style={styles.toolBtnText}>Add face check</Text>
+                    <Text style={styles.toolText}>Face colour check</Text>
                   </Pressable>
                 )}
               </View>
 
-              {/* Sculpted Boutique Mannequin OR Clean Layered Canvas — 0 tokens, <16ms */}
-              <View style={[styles.stage, { height: STAGE_H }]}>
-                {isMannequin && (
+              {/* Optional Face Colour Check strip (shows skin tone directly next to top/dress) */}
+              {faceUri && showFace && (
+                <Pressable onPress={() => void pickFacePhoto(false)} style={styles.faceStrip}>
                   <Image
-                    source={MANNEQUINS[mannequinGender]}
-                    contentFit="contain"
-                    accessibilityLabel={`${mannequinGender} studio mannequin`}
-                    style={styles.mannequinBase}
+                    key={faceUri}
+                    source={{ uri: faceUri }}
+                    contentFit="cover"
+                    style={styles.faceImg}
                   />
-                )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.faceLabel}>Skin-tone & neckline check</Text>
+                    <Text style={styles.faceHint}>Private on this phone · tap to change</Text>
+                  </View>
+                </Pressable>
+              )}
 
-                {faceUri && showFaceCheck && (
-                  <Pressable
-                    onPress={() => void pickFacePhoto(false)}
-                    style={[styles.faceHalo, { top: isMannequin ? pct(1) : pct(2) }]}
-                  >
-                    <Image source={{ uri: faceUri }} contentFit="cover" style={styles.faceImg} />
-                  </Pressable>
-                )}
-
-                {bySlot.dress ? (
-                  <>
-                    <CutoutLayer
-                      item={bySlot.dress}
-                      width={isMannequin ? 220 : 230}
-                      height={dressHeight}
-                      style={{ position: "absolute", top: pct(16), zIndex: 3 }}
-                    />
+              {/* Structured Editorial Outfit Grid — NEVER overlaps awkwardly or distorts */}
+              {bySlot.dress ? (
+                <View style={styles.dressLayout}>
+                  <View style={styles.heroTile}>
+                    <ItemVisual item={bySlot.dress} size={200} bg="transparent" />
+                    <Text style={styles.tileName} numberOfLines={2}>
+                      {bySlot.dress.name}
+                    </Text>
+                  </View>
+                  <View style={styles.sideCol}>
                     {bySlot.layer && (
-                      <CutoutLayer
-                        item={bySlot.layer}
-                        width={isMannequin ? 168 : 172}
-                        height={isLongCoat ? pct(50) : pct(36)}
-                        style={
-                          isMannequin
-                            ? { position: "absolute", top: pct(15), zIndex: 4 }
-                            : styles.drapedJacketCanvas
-                        }
-                      />
+                      <View style={styles.sideTile}>
+                        <ItemVisual item={bySlot.layer} size={104} bg="transparent" />
+                        <Text style={styles.sideName} numberOfLines={1}>
+                          {bySlot.layer.name}
+                        </Text>
+                      </View>
                     )}
                     {bySlot.shoes && (
-                      <CutoutLayer
-                        item={bySlot.shoes}
-                        width={106}
-                        height={68}
-                        style={{ position: "absolute", top: pct(86), zIndex: 5 }}
-                      />
+                      <View style={styles.sideTile}>
+                        <ItemVisual item={bySlot.shoes} size={104} bg="transparent" />
+                        <Text style={styles.sideName} numberOfLines={1}>
+                          {bySlot.shoes.name}
+                        </Text>
+                      </View>
                     )}
-                  </>
-                ) : (
-                  <>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.sepLayout}>
+                  {/* Upper Row: Top (+ Jacket if on) */}
+                  <View style={styles.gridRow}>
                     {bySlot.top && (
-                      <CutoutLayer
-                        item={bySlot.top}
-                        width={isMannequin ? 168 : 178}
-                        height={pct(33)}
-                        style={{
-                          position: "absolute",
-                          top: pct(16),
-                          zIndex: tucked ? 2 : 4,
-                        }}
-                      />
-                    )}
-                    {bySlot.bottom && (
-                      <CutoutLayer
-                        item={bySlot.bottom}
-                        width={isMannequin ? 172 : 186}
-                        height={pct(52)}
-                        style={{
-                          position: "absolute",
-                          top: pct(42),
-                          zIndex: tucked ? 3 : 2,
-                        }}
-                      />
+                      <View style={styles.gridTile}>
+                        <ItemVisual item={bySlot.top} size={136} bg="transparent" />
+                        <Text style={styles.tileName} numberOfLines={1}>
+                          {bySlot.top.name}
+                        </Text>
+                      </View>
                     )}
                     {bySlot.layer && (
-                      <CutoutLayer
-                        item={bySlot.layer}
-                        width={isMannequin ? 182 : 176}
-                        height={isLongCoat ? pct(52) : pct(38)}
-                        style={
-                          isMannequin
-                            ? { position: "absolute", top: pct(15), zIndex: 5 }
-                            : styles.drapedJacketCanvas
-                        }
-                      />
+                      <View style={styles.gridTile}>
+                        <ItemVisual item={bySlot.layer} size={136} bg="transparent" />
+                        <Text style={styles.tileName} numberOfLines={1}>
+                          {bySlot.layer.name}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Lower Row: Bottom + Shoes */}
+                  <View style={styles.gridRow}>
+                    {bySlot.bottom && (
+                      <View style={styles.gridTile}>
+                        <ItemVisual item={bySlot.bottom} size={144} bg="transparent" />
+                        <Text style={styles.tileName} numberOfLines={1}>
+                          {bySlot.bottom.name}
+                        </Text>
+                      </View>
                     )}
                     {bySlot.shoes && (
-                      <CutoutLayer
-                        item={bySlot.shoes}
-                        width={112}
-                        height={72}
-                        style={{ position: "absolute", top: pct(86), zIndex: 6 }}
-                      />
+                      <View style={styles.gridTile}>
+                        <ItemVisual item={bySlot.shoes} size={126} bg="transparent" />
+                        <Text style={styles.tileName} numberOfLines={1}>
+                          {bySlot.shoes.name}
+                        </Text>
+                      </View>
                     )}
-                  </>
-                )}
-
-                {bySlot.bag && (
-                  <CutoutLayer
-                    item={bySlot.bag}
-                    width={86}
-                    height={86}
-                    style={{ position: "absolute", left: 10, top: pct(46), zIndex: 7 }}
-                  />
-                )}
-                {bySlot.accessory && (
-                  <CutoutLayer
-                    item={bySlot.accessory}
-                    width={68}
-                    height={68}
-                    style={{ position: "absolute", right: 14, top: pct(10), zIndex: 7 }}
-                  />
-                )}
-              </View>
-
-              {outfitScore && (
-                <View style={styles.stageFooter}>
-                  <Text style={styles.scorePill}>{outfitScore.score}% match</Text>
-                  <Text style={styles.stageWhy} numberOfLines={2}>
-                    {outfitScore.reasons[0] ?? "Balanced palette & silhouette"}
-                  </Text>
+                  </View>
                 </View>
               )}
-            </View>
-          ) : (
-            <Card style={styles.moodCard}>
-              <View style={styles.moodGrid}>
-                {items.map(({ slot, item }) =>
-                  item ? (
-                    <View key={slot} style={styles.moodTile}>
-                      <ItemVisual item={item} size={132} />
-                      <Text style={styles.moodName} numberOfLines={1}>
-                        {item.name}
+
+              {/* Extras row: Bag & Accessories */}
+              {extras.length > 0 && (
+                <View style={styles.gridRow}>
+                  {extras.map((ex) => (
+                    <View key={ex.id} style={styles.extraTile}>
+                      <ItemVisual item={ex} size={92} bg="transparent" />
+                      <Text style={styles.sideName} numberOfLines={1}>
+                        {ex.name}
                       </Text>
                     </View>
-                  ) : null,
-                )}
+                  ))}
+                </View>
+              )}
+
+              {/* Colour Palette strip inside the board */}
+              <View style={styles.paletteBar}>
+                {palette.map((c) => (
+                  <View key={c} style={styles.dotItem}>
+                    <View style={[styles.dot, { backgroundColor: swatch([c]) }]} />
+                    <Text style={styles.dotLabel}>{c.replace("_", " ")}</Text>
+                  </View>
+                ))}
               </View>
+            </View>
+          ) : (
+            <Card style={styles.detailsCard}>
+              <Text style={styles.sectionTitle}>Every piece in this outfit</Text>
+              {items.map(({ slot, item }) =>
+                item ? (
+                  <View key={item.id} style={styles.breakdownRow}>
+                    <ItemVisual item={item} size={64} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.pieceName}>{item.name}</Text>
+                      <Text style={styles.breakdownMeta}>
+                        {slot} · warmth {item.warmth}/5 · formality {item.formality}/5
+                        {item.metadata?.sizeLabel ? ` · size ${item.metadata.sizeLabel}` : ""}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null,
+              )}
             </Card>
           )}
 
@@ -382,30 +303,6 @@ export function LookPreviewModal({
               ))}
             </Card>
           )}
-
-          <Card style={styles.detailsCard}>
-            <Text style={styles.sectionTitle}>Colour palette</Text>
-            <View style={styles.dots}>
-              {palette.map((c) => (
-                <View key={c} style={styles.dotItem}>
-                  <View style={[styles.dot, { backgroundColor: swatch([c]) }]} />
-                  <Text style={styles.dotLabel}>{c.replace("_", " ")}</Text>
-                </View>
-              ))}
-            </View>
-
-            <Text style={[styles.sectionTitle, { marginTop: spacing.md }]}>
-              Pieces in this look
-            </Text>
-            {items.map(({ slot, item }) =>
-              item ? (
-                <View key={slot} style={styles.pieceRow}>
-                  <Text style={styles.pieceSlot}>{slot}</Text>
-                  <Text style={styles.pieceName}>{item.name}</Text>
-                </View>
-              ) : null,
-            )}
-          </Card>
 
           <Button variant="secondary" label="Back to Generator" onPress={onClose} />
         </ScrollView>
@@ -437,16 +334,27 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-  stageCard: {
+  boardShell: {
     backgroundColor: "#EFE7E1",
     borderRadius: radius.card,
     padding: spacing.md,
-    gap: spacing.sm,
+    gap: spacing.md,
   },
-  canvasToolbar: {
+  boardTopBar: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+  },
+  scoreWrap: { flexDirection: "row", alignItems: "center" },
+  scorePill: {
+    fontFamily: fonts.uiSemiBold,
+    fontSize: 12,
+    color: colors.onAccent,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    overflow: "hidden",
   },
   faceTools: { flexDirection: "row", alignItems: "center", gap: 6 },
   toolBtn: {
@@ -463,79 +371,69 @@ const styles = StyleSheet.create({
     padding: 6,
     borderRadius: radius.pill,
   },
-  toolBtnText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink },
-  stage: {
-    width: "100%",
-    alignItems: "center",
-    position: "relative",
-  },
-  mannequinBase: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    width: 195,
-    zIndex: 1,
-    opacity: 0.92,
-  },
-  faceHalo: {
-    position: "absolute",
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    overflow: "hidden",
-    borderWidth: 2,
-    borderColor: colors.cardSolid,
-    zIndex: 9,
-  },
-  faceImg: { width: "100%", height: "100%" },
-  cutoutShadow: {
-    shadowColor: colors.ink,
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 5 },
-  },
-  drapedJacketCanvas: {
-    position: "absolute",
-    top: pct(14),
-    right: 6,
-    zIndex: 5,
-    transform: [{ rotate: "5deg" }],
-  },
-  stageFooter: {
+  toolText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink },
+  faceStrip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    width: "100%",
-    marginTop: spacing.xs,
-    paddingTop: spacing.sm,
+    gap: spacing.md,
+    backgroundColor: colors.cardSolid,
+    borderRadius: radius.chip,
+    padding: spacing.sm,
+  },
+  faceImg: { width: 52, height: 52, borderRadius: 26 },
+  faceLabel: { fontFamily: fonts.uiMedium, fontSize: 13, color: colors.ink },
+  faceHint: { fontFamily: fonts.ui, fontSize: 11, color: colors.inkMuted },
+  sepLayout: { gap: spacing.sm },
+  dressLayout: { flexDirection: "row", gap: spacing.sm, alignItems: "stretch" },
+  heroTile: {
+    flex: 1.35,
+    backgroundColor: colors.cardSolid,
+    borderRadius: radius.chip,
+    padding: spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+  },
+  sideCol: { flex: 1, gap: spacing.sm, justifyContent: "space-between" },
+  sideTile: {
+    flex: 1,
+    backgroundColor: colors.cardSolid,
+    borderRadius: radius.chip,
+    padding: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  gridRow: { flexDirection: "row", gap: spacing.sm },
+  gridTile: {
+    flex: 1,
+    backgroundColor: colors.cardSolid,
+    borderRadius: radius.chip,
+    padding: spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    minHeight: 185,
+  },
+  extraTile: {
+    flex: 1,
+    backgroundColor: colors.cardSolid,
+    borderRadius: radius.chip,
+    padding: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  tileName: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink, textAlign: "center" },
+  sideName: { fontFamily: fonts.ui, fontSize: 11, color: colors.inkMuted, textAlign: "center" },
+  paletteBar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.md,
+    paddingTop: spacing.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: "rgba(42,31,34,0.12)",
   },
-  scorePill: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 12,
-    color: colors.onAccent,
-    backgroundColor: colors.accent,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    overflow: "hidden",
-  },
-  stageWhy: { flex: 1, fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink },
-  moodCard: { paddingVertical: spacing.lg },
-  moodGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: spacing.md,
-  },
-  moodTile: { width: 140, alignItems: "center", gap: 4 },
-  moodName: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkMuted, textAlign: "center" },
-  detailsCard: { gap: spacing.sm },
-  sectionTitle: { fontFamily: fonts.uiSemiBold, fontSize: 14, color: colors.ink },
-  reasonRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  reasonText: { flex: 1, fontFamily: fonts.ui, fontSize: 13, color: colors.ink },
-  dots: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
   dotItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: {
     width: 14,
@@ -544,19 +442,24 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
   },
-  dotLabel: { fontFamily: fonts.ui, fontSize: 13, color: colors.ink },
-  pieceRow: {
+  dotLabel: { fontFamily: fonts.ui, fontSize: 12, color: colors.ink },
+  detailsCard: { gap: spacing.sm },
+  sectionTitle: { fontFamily: fonts.uiSemiBold, fontSize: 14, color: colors.ink },
+  reasonRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  reasonText: { flex: 1, fontFamily: fonts.ui, fontSize: 13, color: colors.ink },
+  breakdownRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 5,
+    alignItems: "center",
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
-  pieceSlot: {
-    fontFamily: fonts.uiMedium,
-    fontSize: 13,
+  pieceName: { fontFamily: fonts.uiMedium, fontSize: 14, color: colors.ink },
+  breakdownMeta: {
+    fontFamily: fonts.ui,
+    fontSize: 12,
     color: colors.inkMuted,
     textTransform: "capitalize",
   },
-  pieceName: { fontFamily: fonts.uiMedium, fontSize: 13, color: colors.ink },
 });

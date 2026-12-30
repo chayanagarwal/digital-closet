@@ -38,10 +38,16 @@ const EMPTY_SLOTS: Record<SlotKey, SelectedSlot> = {
   accessory: { itemId: null, locked: false },
 };
 
+function outfitSignature(activeSlots: SlotKey[], combo: Partial<Record<SlotKey, ItemRow>>): string {
+  return activeSlots.map((k) => `${k}:${combo[k]?.id ?? ""}`).join("|");
+}
+
 /**
- * Smart on-device outfit generator (0 tokens, 0 API keys, instant).
- * Ranks outfits using Occasion, Time of Day, live Weather, Colour Harmony, Formality Coherence,
- * and on-device Taste Learning from saved/worn outfits.
+ * Robust smart on-device outfit generator (0 tokens, <5ms, deterministic).
+ * Key stability guarantees:
+ * - Never randomly resets the user's current outfit when saving a look or when weather refreshes.
+ * - Clears stale item IDs immediately if the closet filter changes (e.g. Menswear <-> Womenswear).
+ * - Guarantees `Next Best Look` advances to a genuinely different outfit whenever alternatives exist.
  */
 export function useGenerator(
   closet: ItemRow[],
@@ -56,6 +62,15 @@ export function useGenerator(
     return p;
   }, [closet]);
 
+  const closetKey = useMemo(
+    () =>
+      closet
+        .map((i) => i.id)
+        .sort()
+        .join(","),
+    [closet],
+  );
+
   const [mode, setMode] = useState<GeneratorMode>("separates");
   const [occasion, setOccasion] = useState<Occasion>("casual");
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(() => getCurrentTimeOfDay());
@@ -67,6 +82,10 @@ export function useGenerator(
   const [slots, setSlots] = useState<Record<SlotKey, SelectedSlot>>(EMPTY_SLOTS);
   const [saved, setSaved] = useState(false);
   const rankCursor = useRef(0);
+
+  // Keep taste in a ref so saving a look NEVER triggers a surprise re-roll of the visible outfit!
+  const tasteRef = useRef(taste);
+  tasteRef.current = taste;
 
   // Auto-enable layer when weather is chilly or rainy unless user manually toggled it.
   useEffect(() => {
@@ -81,10 +100,10 @@ export function useGenerator(
       timeOfDay,
       tempC: weather.tempC,
       rain: weather.rain,
-      likedItemIds: taste.likedItemIds,
-      likedColors: taste.likedColors,
+      likedItemIds: tasteRef.current.likedItemIds,
+      likedColors: tasteRef.current.likedColors,
     }),
-    [occasion, timeOfDay, weather.tempC, weather.rain, taste.likedItemIds, taste.likedColors],
+    [occasion, timeOfDay, weather.tempC, weather.rain],
   );
 
   const activeSlots = useMemo<SlotKey[]>(() => {
@@ -99,7 +118,6 @@ export function useGenerator(
     return core;
   }, [mode, layerOn, extrasOn]);
 
-  /** Builds & ranks top candidate outfits respecting locks, occasion, time of day, weather & taste. */
   const buildRankedOutfits = useCallback(
     (currentSlots: Record<SlotKey, SelectedSlot>) => {
       const slotOptions = activeSlots.map((k) => {
@@ -109,7 +127,6 @@ export function useGenerator(
           const lockedItem = pool.find((i) => i.id === currentSlots[k].itemId);
           if (lockedItem) return { slot: k, items: [lockedItem] };
         }
-        // Keep top 6 individual fits per slot so cartesian product stays fast (<5ms).
         const topForSlot = [...pool]
           .sort((a, b) => scoreOutfit([b], ctx).score - scoreOutfit([a], ctx).score)
           .slice(0, 6);
@@ -130,42 +147,83 @@ export function useGenerator(
         combos = next;
       }
 
+      // Deduplicate combos by exact signature and rank best-first.
+      const seen = new Set<string>();
       return combos
+        .filter((combo) => {
+          const sig = outfitSignature(activeSlots, combo);
+          if (seen.has(sig)) return false;
+          seen.add(sig);
+          return true;
+        })
         .map((combo) => {
           const list = activeSlots.map((k) => combo[k]).filter((x): x is ItemRow => Boolean(x));
-          return { combo, eval: scoreOutfit(list, ctx) };
+          return { combo, sig: outfitSignature(activeSlots, combo), eval: scoreOutfit(list, ctx) };
         })
         .sort((a, b) => b.eval.score - a.eval.score);
     },
     [activeSlots, pools, ctx],
   );
 
-  // Pick the best smart outfit whenever closet, mode, occasion, time, or weather changes.
+  // Re-pick best outfit ONLY when closet items, mode, occasion, or time of day actually change.
+  const triggerKey = `${closetKey}__${mode}__${occasion}__${timeOfDay}__${layerOn}__${extrasOn}`;
+  const lastTriggerRef = useRef("");
+
   useEffect(() => {
-    if (closet.length === 0) return;
+    if (!closet.length || lastTriggerRef.current === triggerKey) return;
+    lastTriggerRef.current = triggerKey;
     rankCursor.current = 0;
+
     setSlots((prev) => {
-      const ranked = buildRankedOutfits(prev);
+      // Clear locks/IDs that no longer exist in the current closet (e.g. after switching Menswear/Womenswear).
+      const sanitized = { ...prev };
+      for (const k of Object.keys(SLOT_CATEGORIES) as SlotKey[]) {
+        const id = sanitized[k].itemId;
+        if (id && !pools[k].some((i) => i.id === id)) {
+          sanitized[k] = { itemId: null, locked: false };
+        }
+      }
+
+      const ranked = buildRankedOutfits(sanitized);
       const best = ranked[0]?.combo;
-      if (!best) return prev;
-      const next = { ...prev };
+      if (!best) return sanitized;
+      const next = { ...sanitized };
       for (const k of activeSlots) {
-        if (!prev[k].locked && best[k]) {
-          next[k] = { ...prev[k], itemId: best[k]?.id ?? null };
+        if (!sanitized[k].locked && best[k]) {
+          next[k] = { ...sanitized[k], itemId: best[k]?.id ?? null };
         }
       }
       return next;
     });
     setSaved(false);
-  }, [closet.length, buildRankedOutfits, activeSlots]);
+  }, [triggerKey, closet.length, pools, buildRankedOutfits, activeSlots]);
+
+  const current = useCallback(
+    (k: SlotKey): ItemRow | undefined => {
+      const pool = pools[k];
+      if (!pool.length) return undefined;
+      const id = slots[k].itemId;
+      return (id ? pool.find((i) => i.id === id) : undefined) ?? pool[0];
+    },
+    [pools, slots],
+  );
 
   const generate = useCallback(() => {
     const ranked = buildRankedOutfits(slots);
     if (!ranked.length) return;
-    // Cycle cleanly through the top 10 highest-scoring outfits so every tap shows a great look!
-    const topPoolSize = Math.min(ranked.length, 10);
-    rankCursor.current = (rankCursor.current + 1) % topPoolSize;
-    const chosen = ranked[rankCursor.current]?.combo ?? ranked[0]?.combo;
+    const currentSig = activeSlots.map((k) => `${k}:${current(k)?.id ?? ""}`).join("|");
+    const topPoolSize = Math.min(ranked.length, 12);
+
+    // Advance cursor until we find a genuinely different look (if >1 exists).
+    let chosen = ranked[0]?.combo;
+    for (let stepTry = 0; stepTry < topPoolSize; stepTry++) {
+      rankCursor.current = (rankCursor.current + 1) % topPoolSize;
+      const cand = ranked[rankCursor.current];
+      if (cand && (cand.sig !== currentSig || topPoolSize === 1)) {
+        chosen = cand.combo;
+        break;
+      }
+    }
     if (!chosen) return;
 
     setSlots((prev) => {
@@ -178,19 +236,8 @@ export function useGenerator(
       return next;
     });
     setSaved(false);
-  }, [activeSlots, buildRankedOutfits, slots]);
+  }, [activeSlots, buildRankedOutfits, current, slots]);
 
-  const current = useCallback(
-    (k: SlotKey): ItemRow | undefined => {
-      const pool = pools[k];
-      if (!pool.length) return undefined;
-      const id = slots[k].itemId;
-      return (id ? pool.find((i) => i.id === id) : undefined) ?? pool[0];
-    },
-    [pools, slots],
-  );
-
-  /** "Goes With" ranked pool for a slot given all other currently chosen pieces. */
   const rankedPoolFor = useCallback(
     (k: SlotKey): ItemRow[] => {
       const pool = pools[k];

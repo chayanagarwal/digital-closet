@@ -31,11 +31,6 @@ export const SAMPLE_IMAGES: Record<string, ImageSource> = {
   "sample:acc-silver-aviators": require("../../../assets/sample-clothes-png/acc-silver-aviators.png"),
 };
 
-export const MANNEQUINS = {
-  male: require("../../../assets/mannequins/male.png") as ImageSource,
-  female: require("../../../assets/mannequins/female.png") as ImageSource,
-} as const;
-
 export function resolveItemImage(uri: string | null | undefined): ImageSource | null {
   if (!uri) return null;
   if (uri.startsWith("sample:")) return SAMPLE_IMAGES[uri] ?? null;
