@@ -3,8 +3,8 @@ node_modules
 .expo
 dist
 build
-ios
-android
+/apps/mobile/ios
+/apps/mobile/android
 *.log
 .env
 .env.*
