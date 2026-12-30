@@ -75,20 +75,28 @@ export function useScanPipeline() {
           warmth: 2,
           formality: 2,
           seasons: ["spring", "autumn"],
+          metadata: { originalUri: dest.uri },
           name: "Analysing item…",
           confidence: 0,
           updatedAt: now,
         });
 
-        // 5. Call Hono API: $0 local Apple Vision cut-out + optional Gemini tagging.
+        // 5. Call Hono API: $0 local Apple Vision cut-out + dominant colour + optional Gemini tagging.
         try {
           const res = await analyzeGarmentPhoto(resized.base64, hash);
           let finalUri = dest.uri;
+          let cutoutUri: string | undefined;
           if (res.cutoutBase64) {
             const cutFile = new File(scansDir, `${id}-cutout.png`);
             cutFile.write(res.cutoutBase64, { encoding: "base64" });
             finalUri = cutFile.uri;
+            cutoutUri = cutFile.uri;
           }
+          const baseMeta = {
+            originalUri: dest.uri,
+            cutoutUri,
+            cutoutQuality: res.cutoutQuality,
+          };
 
           if (res.provider === "gemini") {
             await db
@@ -104,6 +112,7 @@ export function useScanPipeline() {
                 warmth: res.tags.warmth,
                 formality: res.tags.formality,
                 seasons: res.tags.seasons,
+                metadata: baseMeta,
                 name: res.tags.name,
                 confidence: res.tags.confidence,
                 updatedAt: new Date().toISOString(),
@@ -111,23 +120,28 @@ export function useScanPipeline() {
               .where(eq(items.id, id));
             pushJob({ id, state: "done", label: `${res.tags.name} (Gemini)` });
           } else {
+            const detected = res.detectedColors?.length ? res.detectedColors : ["grey"];
             await db
               .update(items)
               .set({
                 imageCutoutUri: finalUri,
                 status: "needs_review",
+                colors: detected,
+                metadata: baseMeta,
                 name: "My scanned item (tap to tag)",
                 confidence: 0.5,
                 updatedAt: new Date().toISOString(),
               })
               .where(eq(items.id, id));
-            pushJob({
-              id,
-              state: "done",
-              label: res.cutoutBase64
-                ? "Background removed! Tap in Wardrobe to tag"
-                : "Photo saved · tap in Wardrobe to tag",
-            });
+            const statusLabel =
+              res.cutoutQuality === "good"
+                ? `Cut-out clean (${detected[0]}) · tap to pick category`
+                : res.cutoutQuality === "skipped_cluttered"
+                  ? "Busy background — kept original photo · tap to tag"
+                  : res.cutoutQuality === "skipped_tiny"
+                    ? "Move closer to item — kept original · tap to tag"
+                    : "Photo saved · tap in Wardrobe to tag";
+            pushJob({ id, state: "done", label: statusLabel });
           }
         } catch {
           await db

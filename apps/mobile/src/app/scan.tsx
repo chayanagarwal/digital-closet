@@ -86,7 +86,7 @@ export default function ScanScreen() {
             <View pointerEvents="none" style={styles.guideOverlay}>
               <View style={styles.guideFrame} />
               <Text style={styles.hintPill}>
-                Lay flat, hang, or shoot worn · plain background helps
+                One item at a time · lay flat or hang on a contrasting surface
               </Text>
             </View>
           </View>

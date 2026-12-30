@@ -53,7 +53,7 @@ export function createApp(gateway?: AiGateway) {
       return c.json({ error: "imageBase64 and imageHash required" }, 400);
     }
     try {
-      // Run $0 local Apple Vision foreground cut-out on real uploads (skipped in unit tests).
+      // Run $0 local Apple Vision foreground cut-out + dominant colour detection (skipped in unit tests).
       const cutout = process.env.VITEST ? null : await runLocalCutout(body.imageBase64);
       const result = await gw.tagItem("dev-user", body.imageHash, {
         imageBase64: body.imageBase64,
@@ -62,6 +62,8 @@ export function createApp(gateway?: AiGateway) {
       return c.json({
         ...result,
         cutoutBase64: cutout?.cutoutBase64 ?? null,
+        cutoutQuality: cutout?.quality ?? "unavailable",
+        detectedColors: cutout?.detectedColors ?? [],
         provider: provider.name,
       });
     } catch (err) {

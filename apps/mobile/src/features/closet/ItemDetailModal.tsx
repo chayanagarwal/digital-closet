@@ -2,6 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { COLOR_NAMES, PALETTE } from "@wardrobe/schemas";
 import { Button, Card, colors, fontSizes, fonts, Pill, radius, spacing } from "@wardrobe/ui";
 import { eq } from "drizzle-orm";
+import { Directory, File, Paths } from "expo-file-system";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -27,7 +29,7 @@ interface Props {
 }
 
 /**
- * Editable Item Detail + 2-tap Quick Tagger + Progressive Tier-1 Metadata Drawer.
+ * Editable Item Detail + 2-tap Quick Tagger + Photo Repair Controls (Rotate 90° & Original/Cutout).
  * Any edit sets `userEdited = true` so background AI jobs never overwrite user changes.
  */
 export function ItemDetailModal({ item, onClose }: Props) {
@@ -39,6 +41,8 @@ export function ItemDetailModal({ item, onClose }: Props) {
   const [sizeLabel, setSizeLabel] = useState("");
   const [brand, setBrand] = useState("");
   const [fitNote, setFitNote] = useState("");
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [rotating, setRotating] = useState(false);
 
   useEffect(() => {
     if (!item) return;
@@ -50,19 +54,50 @@ export function ItemDetailModal({ item, onClose }: Props) {
     setSizeLabel(item.metadata?.sizeLabel ?? "");
     setBrand(item.metadata?.brand ?? "");
     setFitNote(item.metadata?.fitNote ?? "");
+    setPhotoUri(item.imageCutoutUri ?? null);
   }, [item]);
 
   if (!item) return null;
 
+  const originalUri = item.metadata?.originalUri;
+  const cutoutUri = item.metadata?.cutoutUri;
+  const isLocalScan = typeof photoUri === "string" && photoUri.startsWith("file://");
+  const showingOriginal = Boolean(originalUri && photoUri === originalUri);
+  const canToggleCutout = Boolean(originalUri && cutoutUri && originalUri !== cutoutUri);
+
+  const onRotate = async () => {
+    if (!isLocalScan || !photoUri || rotating) return;
+    setRotating(true);
+    try {
+      const isPng = photoUri.toLowerCase().endsWith(".png");
+      const out = await manipulateAsync(photoUri, [{ rotate: 90 }], {
+        format: isPng ? SaveFormat.PNG : SaveFormat.JPEG,
+        compress: 0.9,
+      });
+      const scansDir = new Directory(Paths.document, "scans");
+      scansDir.create({ idempotent: true });
+      const ext = isPng ? "png" : "jpg";
+      const dest = new File(scansDir, `${item.id}-rot-${Date.now()}.${ext}`);
+      new File(out.uri).copy(dest);
+      setPhotoUri(dest.uri);
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  const onToggleCutout = () => {
+    if (!canToggleCutout) return;
+    setPhotoUri(showingOriginal ? (cutoutUri ?? photoUri) : (originalUri ?? photoUri));
+  };
+
   const onSave = async () => {
-    const metadata =
-      sizeLabel.trim() || brand.trim() || fitNote.trim()
-        ? {
-            sizeLabel: sizeLabel.trim() || undefined,
-            brand: brand.trim() || undefined,
-            fitNote: fitNote.trim() || undefined,
-          }
-        : null;
+    const nextMeta = {
+      ...item.metadata,
+      sizeLabel: sizeLabel.trim() || undefined,
+      brand: brand.trim() || undefined,
+      fitNote: fitNote.trim() || undefined,
+    };
+    const hasMeta = Object.values(nextMeta).some((v) => v !== undefined);
 
     const autoName = `${primaryColor.replace("_", " ")} ${category}`;
     await db
@@ -70,10 +105,11 @@ export function ItemDetailModal({ item, onClose }: Props) {
       .set({
         name: name.trim() || autoName.charAt(0).toUpperCase() + autoName.slice(1),
         category,
+        imageCutoutUri: photoUri ?? item.imageCutoutUri,
         colors: [primaryColor, ...item.colors.filter((c) => c !== primaryColor).slice(0, 2)],
         warmth,
         formality,
-        metadata,
+        metadata: hasMeta ? nextMeta : null,
         status: "tagged",
         userEdited: true,
         updatedAt: new Date().toISOString(),
@@ -90,6 +126,8 @@ export function ItemDetailModal({ item, onClose }: Props) {
     onClose();
   };
 
+  const previewItem = { ...item, imageCutoutUri: photoUri };
+
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={styles.safe}>
@@ -102,10 +140,55 @@ export function ItemDetailModal({ item, onClose }: Props) {
 
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <Card style={styles.heroCard}>
-            <ItemVisual item={item} size={180} />
+            <ItemVisual item={previewItem} size={188} />
+
+            {isLocalScan && (
+              <View style={styles.photoTools}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Rotate photo 90 degrees"
+                  disabled={rotating}
+                  onPress={() => void onRotate()}
+                  style={styles.toolChip}
+                >
+                  <Ionicons name="refresh-outline" size={14} color={colors.ink} />
+                  <Text style={styles.toolChipText}>{rotating ? "Rotating…" : "Rotate 90°"}</Text>
+                </Pressable>
+
+                {canToggleCutout && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showingOriginal ? "Use clean cutout" : "Use original photo"}
+                    onPress={onToggleCutout}
+                    style={styles.toolChip}
+                  >
+                    <Ionicons
+                      name={showingOriginal ? "sparkles-outline" : "image-outline"}
+                      size={14}
+                      color={colors.accent}
+                    />
+                    <Text style={[styles.toolChipText, { color: colors.accent }]}>
+                      {showingOriginal ? "Use Cut-out" : "Use Original"}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+
+            {item.metadata?.cutoutQuality === "skipped_cluttered" && (
+              <Text style={styles.qualityNote}>
+                Busy background detected — kept your original photo so nothing got clipped.
+              </Text>
+            )}
+            {item.metadata?.cutoutQuality === "skipped_tiny" && (
+              <Text style={styles.qualityNote}>
+                Item looked small in frame — kept original photo. Re-shoot closer for a clean
+                cut-out.
+              </Text>
+            )}
             {item.status === "needs_review" && (
               <Text style={styles.reviewBadge}>
-                Pick category & colour below (or leave name blank to auto-name)
+                Colour auto-detected — confirm category below (name auto-fills if blank)
               </Text>
             )}
           </Card>
@@ -215,6 +298,25 @@ const styles = StyleSheet.create({
   heading: { fontFamily: fonts.display, fontSize: fontSizes.xl, color: colors.ink },
   scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   heroCard: { alignItems: "center", gap: spacing.sm },
+  photoTools: { flexDirection: "row", gap: spacing.sm, marginTop: 2 },
+  toolChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.bg,
+  },
+  toolChipText: { fontFamily: fonts.uiMedium, fontSize: 12, color: colors.ink },
+  qualityNote: {
+    fontFamily: fonts.ui,
+    fontSize: 12,
+    color: colors.inkMuted,
+    textAlign: "center",
+  },
   reviewBadge: {
     fontFamily: fonts.uiMedium,
     fontSize: 12,

@@ -65,6 +65,8 @@ export interface AnalyzeResponse {
   tags: ItemTags;
   status: "tagged" | "needs_review";
   cutoutBase64?: string | null;
+  cutoutQuality?: "good" | "skipped_cluttered" | "skipped_tiny" | "unavailable";
+  detectedColors?: string[];
   provider: string;
 }
 

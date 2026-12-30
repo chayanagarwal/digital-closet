@@ -4,6 +4,11 @@ export interface LocalItemMetadata {
   sizeLabel?: string;
   brand?: string;
   fitNote?: string;
+  /** Original uncropped camera/gallery photo kept on disk so users can revert a bad cutout. */
+  originalUri?: string;
+  /** Clean transparent cutout PNG kept on disk so users can toggle Original <-> Cutout freely. */
+  cutoutUri?: string;
+  cutoutQuality?: "good" | "skipped_cluttered" | "skipped_tiny" | "unavailable";
 }
 
 export type WardrobeGender = "menswear" | "womenswear" | "unisex";
