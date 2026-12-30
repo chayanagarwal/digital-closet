@@ -80,13 +80,21 @@ export function useScanPipeline() {
           updatedAt: now,
         });
 
-        // 5. Call Hono API for live Gemini tagging. Never overwrite a real photo with fake mock tags!
+        // 5. Call Hono API: $0 local Apple Vision cut-out + optional Gemini tagging.
         try {
           const res = await analyzeGarmentPhoto(resized.base64, hash);
+          let finalUri = dest.uri;
+          if (res.cutoutBase64) {
+            const cutFile = new File(scansDir, `${id}-cutout.png`);
+            cutFile.write(res.cutoutBase64, { encoding: "base64" });
+            finalUri = cutFile.uri;
+          }
+
           if (res.provider === "gemini") {
             await db
               .update(items)
               .set({
+                imageCutoutUri: finalUri,
                 status: res.status,
                 category: res.tags.category,
                 subcategory: res.tags.subcategory,
@@ -103,17 +111,23 @@ export function useScanPipeline() {
               .where(eq(items.id, id));
             pushJob({ id, state: "done", label: `${res.tags.name} (Gemini)` });
           } else {
-            // Free/offline mode without Gemini key: keep the real photo clean for 2-tap quick tag.
             await db
               .update(items)
               .set({
+                imageCutoutUri: finalUri,
                 status: "needs_review",
                 name: "My scanned item (tap to tag)",
                 confidence: 0.5,
                 updatedAt: new Date().toISOString(),
               })
               .where(eq(items.id, id));
-            pushJob({ id, state: "done", label: "Photo saved · tap to set category & colour" });
+            pushJob({
+              id,
+              state: "done",
+              label: res.cutoutBase64
+                ? "Background removed! Tap in Wardrobe to tag"
+                : "Photo saved · tap in Wardrobe to tag",
+            });
           }
         } catch {
           await db

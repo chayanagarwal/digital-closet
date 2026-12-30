@@ -64,6 +64,7 @@ async function postJson<T>(path: string, body: unknown, timeoutMs = 90_000): Pro
 export interface AnalyzeResponse {
   tags: ItemTags;
   status: "tagged" | "needs_review";
+  cutoutBase64?: string | null;
   provider: string;
 }
 
