@@ -12,8 +12,9 @@ Most people wear ~20% of their clothes and still feel they have nothing to wear.
 | :-------------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------: |
 | <img src="./docs/showcase/screenshots/01-generator.png" width="195" alt="Smart Outfit Generator" /> | <img src="./docs/showcase/screenshots/09-womenswear-dress.png" width="195" alt="Womenswear Dress Mode" /> | <img src="./docs/showcase/screenshots/03-outfit-studio.png" width="195" alt="Outfit Studio Look Board" /> | <img src="./docs/showcase/screenshots/05-wardrobe.png" width="195" alt="Digital Wardrobe" /> |
 
+- **Download the 12-page shareable PDF pitch deck:** [The-Closet-Edit-Showcase.pdf](./docs/showcase/The-Closet-Edit-Showcase.pdf)
 - **Browse all 10 screens & feature tour:** [docs/SHOWCASE.md](./docs/SHOWCASE.md)
-- **Open the 12-card interactive pitch deck (with PDF export):** [`docs/showcase/index.html`](./docs/showcase/index.html)
+- **Open the 12-card interactive pitch deck:** [`docs/showcase/index.html`](./docs/showcase/index.html)
 
 ---
 
